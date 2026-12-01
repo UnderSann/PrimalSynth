@@ -1,0 +1,24 @@
+cmake_minimum_required(VERSION 3.16)
+project(SynthApp)
+
+set(CMAKE_CXX_STANDARD 17)
+
+# Подключаем Qt
+find_package(Qt6 REQUIRED COMPONENTS Widgets)
+
+# Подключаем RtAudio и RtMidi (пусть лежат в папке ThirdParty)
+add_subdirectory(ThirdParty/rtaudio)
+add_subdirectory(ThirdParty/rtmidi)
+
+add_executable(SynthApp
+    main.cpp
+    MainWindow.cpp MainWindow.h
+    SynthEngine.cpp SynthEngine.h
+    Oscillator.cpp Oscillator.h
+)
+
+target_link_libraries(SynthApp
+    Qt6::Widgets
+    rtaudio
+    rtmidi
+)
