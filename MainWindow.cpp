@@ -1,59 +1,84 @@
 #include "MainWindow.h"
 #include <QVBoxLayout>
+#include <QHBoxLayout>
 #include <QMessageBox>
 #include <QApplication>
 #include <QTimer>
 #include <QScrollArea>
 #include <QStatusBar>
 #include <QScrollBar>
+#include <QDebug>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent),
-    activeKeysCount(0),           // Простой тип первый
-    synth(),                      // Объект
-    mixerPanel(nullptr),          // Указатели в порядке объявления
+    activeKeysCount(0),
+    synth(),
+    accountButton(nullptr),
+    mixerScrollArea(nullptr),
+    mixerPanel(nullptr),
+    pianoScrollArea(nullptr),
     pianoKeyboard(nullptr),
     midiManager(nullptr),
     midiArea(nullptr)
 {
     setWindowTitle("SynthDemo");
-    resize(800, 400);
+    resize(960, 720);
+    setMinimumSize(760, 520);
     setFocusPolicy(Qt::StrongFocus);
 
     setupUI();
 }
 
-// Остальной код остается без изменений...
 void MainWindow::setupUI() {
     QWidget* centralWidget = new QWidget(this);
     setCentralWidget(centralWidget);
 
     QVBoxLayout* mainLayout = new QVBoxLayout(centralWidget);
+    mainLayout->setContentsMargins(8, 8, 8, 8);
+    mainLayout->setSpacing(6);
 
-    // Mixer panel
+    // 1. Верхняя панель с кнопкой Аккаунт справа сверху
+    QHBoxLayout* topBarLayout = new QHBoxLayout();
+    topBarLayout->setContentsMargins(0, 0, 0, 0);
+    topBarLayout->addStretch();
+
+    accountButton = new QPushButton("Аккаунт", this);
+    accountButton->setFixedHeight(28);
+    accountButton->setMinimumWidth(90);
+    accountButton->setFocusPolicy(Qt::NoFocus);
+    connect(accountButton, &QPushButton::clicked, this, &MainWindow::onAccountClicked);
+    topBarLayout->addWidget(accountButton);
+
+    mainLayout->addLayout(topBarLayout);
+
+    // 2. Прокручиваемая область для MixerPanel
     mixerPanel = new MixerPanel(&synth, this);
-    mainLayout->addWidget(mixerPanel);
 
-    // Подключаем сигналы mixer panel
+    mixerScrollArea = new QScrollArea(this);
+    mixerScrollArea->setWidget(mixerPanel);
+    mixerScrollArea->setWidgetResizable(true);
+    mixerScrollArea->setFrameShape(QFrame::NoFrame);
+    mixerScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    mixerScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+
+    mainLayout->addWidget(mixerScrollArea, 1);
 
     connect(mixerPanel, &MixerPanel::octaveShiftChanged, this, &MainWindow::onOctaveShiftChanged);
 
-    // Piano keyboard
+    // 3. Статично закреплённая клавиатура пианино
     pianoKeyboard = new PianoKeyboard(&synth, this);
 
-    // Создаем скролл-область для клавиатуры
-    QScrollArea* scrollArea = new QScrollArea(this);
-    scrollArea->setWidget(pianoKeyboard);
-    scrollArea->setWidgetResizable(false);
-    scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-    scrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    scrollArea->setFixedHeight(240);
-    scrollArea->setFrameShape(QFrame::NoFrame);
-    scrollArea->setMinimumWidth(600);
+    pianoScrollArea = new QScrollArea(this);
+    pianoScrollArea->setWidget(pianoKeyboard);
+    pianoScrollArea->setWidgetResizable(false);
+    pianoScrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+    pianoScrollArea->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    pianoScrollArea->setFixedHeight(240);
+    pianoScrollArea->setFrameShape(QFrame::NoFrame);
 
-    mainLayout->addWidget(scrollArea);
+    mainLayout->addWidget(pianoScrollArea, 0);
 
-    // MIDI Manager (создаем перед MidiArea)
+    // 4. MIDI Manager и статично закреплённая MidiArea
     midiManager = new MidiManager(this);
     connect(midiManager, &MidiManager::noteOn, this, [this](int note, int velocity) {
         synth.handleMidiNoteOn(note, velocity);
@@ -61,9 +86,6 @@ void MainWindow::setupUI() {
     connect(midiManager, &MidiManager::noteOff, this, [this](int note) {
         synth.handleMidiNoteOff(note);
     });
-
-    // MIDI → PianoKeyboard (для визуализации)
-
     connect(midiManager, &MidiManager::noteOn,
             pianoKeyboard, &PianoKeyboard::onMidiNoteOn);
     connect(midiManager, &MidiManager::noteOff,
@@ -71,33 +93,28 @@ void MainWindow::setupUI() {
     connect(midiManager, &MidiManager::controlChange, this, [this](int controller, int value) {
         synth.handleControlChange(controller, value);
     });
-
     connect(midiManager, &MidiManager::pitchBend, this, [this](int value) {
         synth.handlePitchBend(value);
     });
-    // MidiArea (создаем после MidiManager)
+
     midiArea = new MidiArea(midiManager, this);
+    midiArea->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     connect(midiArea, &MidiArea::midiConnected, this, &MainWindow::onMidiConnected);
     connect(midiArea, &MidiArea::midiDisconnected, this, &MainWindow::onMidiDisconnected);
-    mainLayout->addWidget(midiArea);
 
-    // Connect piano keyboard signals
+    mainLayout->addWidget(midiArea, 0);
+
+    // Сигналы пианино и микшера
     connect(pianoKeyboard, &PianoKeyboard::notePlayed,
             this, &MainWindow::onNotePlayed);
     connect(pianoKeyboard, &PianoKeyboard::noteStopped,
             this, &MainWindow::onNoteStopped);
-
-    // Подключаем сигнал запроса фокуса
     connect(mixerPanel, &MixerPanel::requestKeyboardFocus, this, [this]() {
         pianoKeyboard->setKeyboardFocus();
     });
-
-
-
     connect(mixerPanel, &MixerPanel::tuningChanged,
             pianoKeyboard, &PianoKeyboard::setTuningFrequency);
 
-    // Инициализируем MIDI
     if (midiManager->initialize()) {
         midiArea->refreshPorts();
     }
@@ -109,47 +126,31 @@ void MainWindow::setupUI() {
                               QString("Failed to start audio: %1").arg(e.what()));
     }
 
-    // Устанавливаем фокус на клавиатуру после инициализации
-    QTimer::singleShot(100, this, [this, scrollArea]() {
+    QTimer::singleShot(100, this, [this]() {
         pianoKeyboard->setKeyboardFocus();
-        centerKeyboardInScroll(scrollArea);
+        centerKeyboardInScroll(pianoScrollArea);
     });
 }
 
-
-void MainWindow::onMidiConnected(const QString& portName)
-{
-    // Убрали обновление статус бара
+void MainWindow::onMidiConnected(const QString& portName) {
     qDebug() << "MIDI connected:" << portName;
 }
 
-void MainWindow::onMidiDisconnected()
-{
-    // Убрали обновление статус бара
+void MainWindow::onMidiDisconnected() {
     qDebug() << "MIDI disconnected";
 }
 
-
-// Новый метод для центрирования клавиатуры
 void MainWindow::centerKeyboardInScroll(QScrollArea* scrollArea) {
     if (!scrollArea || !pianoKeyboard) return;
 
-    // Ждем полной инициализации виджетов
     QTimer::singleShot(200, this, [this, scrollArea]() {
         QScrollBar* horizontalScrollBar = scrollArea->horizontalScrollBar();
         if (horizontalScrollBar) {
-            // Получаем текущий сдвиг октавы из mixerPanel
             int currentOctaveShift = mixerPanel->getOctaveShift();
-
-            // Получаем позицию центра для текущей октавы
             int centerPosition = pianoKeyboard->getOctaveCenterPosition(currentOctaveShift);
-
             int scrollAreaWidth = scrollArea->viewport()->width();
 
-            // Вычисляем позицию скролла для центрирования
             int scrollPosition = centerPosition - (scrollAreaWidth / 2);
-
-            // Ограничиваем позицию скролла
             scrollPosition = std::max(0, std::min(scrollPosition,
                                                   horizontalScrollBar->maximum()));
 
@@ -162,24 +163,21 @@ void MainWindow::centerKeyboardInScroll(QScrollArea* scrollArea) {
     });
 }
 
-
 void MainWindow::onOctaveShiftChanged(int shift) {
     pianoKeyboard->setOctaveShift(shift);
 
-    // Центрируем клавиатуру при смене октавы
     QTimer::singleShot(100, this, [this]() {
-        // Находим скролл-область
-        QScrollArea* scrollArea = findChild<QScrollArea*>();
-        if (scrollArea) {
-            centerKeyboardInScroll(scrollArea);
-        }
+        centerKeyboardInScroll(pianoScrollArea);
     });
 }
 
-// Добавляем метод для принудительного захвата фокуса
+void MainWindow::onAccountClicked() {
+    QMessageBox::information(this, "Аккаунт", "Окно управления аккаунтом");
+    pianoKeyboard->setKeyboardFocus();
+}
+
 void MainWindow::showEvent(QShowEvent *event) {
     QMainWindow::showEvent(event);
-    // Захватываем фокус после показа окна
     QTimer::singleShot(100, this, [this]() {
         setFocus();
         activateWindow();
@@ -187,15 +185,12 @@ void MainWindow::showEvent(QShowEvent *event) {
     });
 }
 
-// Улучшаем обработку фокуса
 void MainWindow::focusInEvent(QFocusEvent *event) {
     QMainWindow::focusInEvent(event);
-    // Убрали обновление статус бара
 }
 
 void MainWindow::focusOutEvent(QFocusEvent *event) {
     QMainWindow::focusOutEvent(event);
-    // Убрали обновление статус бара
 }
 
 MainWindow::~MainWindow() {
@@ -208,13 +203,11 @@ void MainWindow::cleanup() {
 
 void MainWindow::onNotePlayed(const QString& noteName, double frequency) {
     activeKeysCount++;
-    // Убрали обновление статус бара
     qDebug() << "Pressed" << noteName << "(" << frequency << "Hz ) -" << activeKeysCount << "keys active";
 }
 
 void MainWindow::onNoteStopped(const QString& noteName) {
     (void)noteName;
-
     activeKeysCount = (activeKeysCount > 0) ? activeKeysCount - 1 : 0;
     qDebug() << "Note stopped -" << activeKeysCount << "keys active";
 }
@@ -242,10 +235,7 @@ void MainWindow::keyReleaseEvent(QKeyEvent *event) {
 }
 
 void MainWindow::mousePressEvent(QMouseEvent *event) {
-    // При любом клике по окну захватываем фокус
     setFocus();
     activateWindow();
     QMainWindow::mousePressEvent(event);
 }
-
-

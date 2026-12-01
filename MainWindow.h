@@ -3,6 +3,7 @@
 
 #include <QMainWindow>
 #include <QScrollArea>
+#include <QPushButton>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include "SynthEngine.h"
@@ -29,28 +30,25 @@ protected:
 private slots:
     void onNotePlayed(const QString& noteName, double frequency);
     void onNoteStopped(const QString& noteName);
-    //void onTuningChanged(double frequency);
     void onOctaveShiftChanged(int shift);
-
-    // MIDI slots
-    //void onMidiNoteOn(int note, int velocity);
-   // void onMidiNoteOff(int note);
     void onMidiConnected(const QString& portName);
     void onMidiDisconnected();
+    void onAccountClicked();
 
 private:
     void setupUI();
     void cleanup();
     void centerKeyboardInScroll(QScrollArea* scrollArea);
 
-    // Изменяем порядок: сначала простые типы, потом указатели
     int activeKeysCount;
     SynthEngine synth;
 
-    // Затем указатели в том порядке, в котором они инициализируются
+    QPushButton* accountButton;
+    QScrollArea* mixerScrollArea;
     MixerPanel* mixerPanel;
+    QScrollArea* pianoScrollArea;
     PianoKeyboard* pianoKeyboard;
-    MidiManager* midiManager;  // Перемещаем перед MidiArea
+    MidiManager* midiManager;
     MidiArea* midiArea;
 };
 

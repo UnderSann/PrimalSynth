@@ -1,5 +1,6 @@
 #include "ADSRArea.h"
-#include <QFormLayout>
+#include <QGridLayout>
+#include <QVBoxLayout>
 
 ADSRArea::ADSRArea(QWidget* parent)
     : QWidget(parent)
@@ -13,49 +14,60 @@ ADSRArea::ADSRArea(QWidget* parent)
 
 void ADSRArea::setupUI() {
     QGroupBox* adsrGroup = new QGroupBox("ADSR Envelope", this);
-    QFormLayout* formLayout = new QFormLayout(adsrGroup);
-
+    QGridLayout* grid = new QGridLayout(adsrGroup);
 
     // Attack
     attackSlider = new QSlider(Qt::Horizontal);
-    attackSlider->setRange(1, 1000); // 1-1000 ms
+    attackSlider->setRange(1, 1000);
     attackSlider->setValue(20);
     connect(attackSlider, &QSlider::valueChanged, this, &ADSRArea::onAttackChanged);
     attackLabel = new QLabel("20 ms");
-    formLayout->addRow("Attack:", attackSlider);
-    formLayout->addRow("", attackLabel);
+    attackLabel->setFixedWidth(60);
+    attackLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    grid->addWidget(new QLabel("Attack:"), 0, 0);
+    grid->addWidget(attackSlider, 0, 1);
+    grid->addWidget(attackLabel, 0, 2);
 
     // Decay
     decaySlider = new QSlider(Qt::Horizontal);
-    decaySlider->setRange(10, 2000); // 10-2000 ms
+    decaySlider->setRange(10, 2000);
     decaySlider->setValue(100);
     connect(decaySlider, &QSlider::valueChanged, this, &ADSRArea::onDecayChanged);
     decayLabel = new QLabel("100 ms");
-    formLayout->addRow("Decay:", decaySlider);
-    formLayout->addRow("", decayLabel);
+    decayLabel->setFixedWidth(60);
+    decayLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    grid->addWidget(new QLabel("Decay:"), 1, 0);
+    grid->addWidget(decaySlider, 1, 1);
+    grid->addWidget(decayLabel, 1, 2);
 
     // Sustain
     sustainSlider = new QSlider(Qt::Horizontal);
-    sustainSlider->setRange(0, 100); // 0-100%
+    sustainSlider->setRange(0, 100);
     sustainSlider->setValue(70);
     connect(sustainSlider, &QSlider::valueChanged, this, &ADSRArea::onSustainChanged);
     sustainLabel = new QLabel("70%");
-    formLayout->addRow("Sustain:", sustainSlider);
-    formLayout->addRow("", sustainLabel);
+    sustainLabel->setFixedWidth(60);
+    sustainLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    grid->addWidget(new QLabel("Sustain:"), 2, 0);
+    grid->addWidget(sustainSlider, 2, 1);
+    grid->addWidget(sustainLabel, 2, 2);
 
     // Release
     releaseSlider = new QSlider(Qt::Horizontal);
-    releaseSlider->setRange(10, 5000); // 10-5000 ms
+    releaseSlider->setRange(10, 5000);
     releaseSlider->setValue(200);
     connect(releaseSlider, &QSlider::valueChanged, this, &ADSRArea::onReleaseChanged);
     releaseLabel = new QLabel("200 ms");
-    formLayout->addRow("Release:", releaseSlider);
-    formLayout->addRow("", releaseLabel);
+    releaseLabel->setFixedWidth(60);
+    releaseLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    grid->addWidget(new QLabel("Release:"), 3, 0);
+    grid->addWidget(releaseSlider, 3, 1);
+    grid->addWidget(releaseLabel, 3, 2);
 
-    QHBoxLayout* mainLayout = new QHBoxLayout(this);
+    QVBoxLayout* mainLayout = new QVBoxLayout(this);
+    mainLayout->setContentsMargins(0, 0, 0, 0); // Выравниваем вровень с остальными GroupBox
     mainLayout->addWidget(adsrGroup);
 }
-
 void ADSRArea::setAttack(double value) {
     attackValue = value;
     attackSlider->setValue(static_cast<int>(value));
