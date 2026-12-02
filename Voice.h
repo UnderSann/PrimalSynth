@@ -4,12 +4,13 @@
 #include "Oscillator.h"
 #include "ADSREnvelope.h"
 #include "Params/Constants.h"
-#include <QDebug>
+#include <algorithm>
 
 class Voice {
 private:
     double frequency;
     double baseFrequency;
+    double cachedFreqCompensation;
     unsigned long noteId;
     bool wasActive;
     double velocity;
@@ -18,14 +19,14 @@ private:
     ADSREnvelope envelope;
 
     struct LFO {
-        double phase;
-        double frequency;
-        double depth;
+        double phase = 0.0;      // Нормализованная фаза [0.0, 1.0)
+        double frequency = 0.0;
+        double depth = 0.0;
 
         double process() {
-            phase += (2.0 * M_PI * frequency) / Constants::SAMPLE_RATE;
-            if (phase >= 2.0 * M_PI) phase -= 2.0 * M_PI;
-            return std::sin(phase) * depth;
+            phase += frequency / Constants::SAMPLE_RATE;
+            if (phase >= 1.0) phase -= 1.0;
+            return Oscillator::fastSine(phase) * depth;
         }
 
         void setParameters(double freq, double dep) {
@@ -49,12 +50,11 @@ public:
     void setWaveType(WaveType type) { oscillator.setWaveType(type); }
     void setCustomWaveform(const QVector<float>& waveform) { oscillator.setCustomWaveform(waveform); }
 
-    void setVelocity(double vel) { velocity = clamp(vel, 0.0, 1.0); }
+    void setVelocity(double vel) { velocity = std::clamp(vel, 0.0, 1.0); }
     double getVelocity() const { return velocity; }
     void setModulation(double rate, double depth) { lfo.setParameters(rate, depth); }
     void setFrequency(double freq) { frequency = freq; }
-    void getFrequency(double freq) { frequency = freq; }
-    void setBaseFrequency(double freq) { baseFrequency = freq; }
+    void setBaseFrequency(double freq);
     double getBaseFrequency() const { return baseFrequency; }
 
     void startSustainDecay() { envelope.startSustainDecay(); }
@@ -62,20 +62,11 @@ public:
     bool isInReleasePhase() const { return envelope.isInReleasePhase(); }
     ADSREnvelope::State getEnvelopeState() const { return envelope.getState(); }
 
-
-
-
-    // LFO методы
     double getLFORate() const { return lfo.frequency; }
     double getLFODepth() const { return lfo.depth; }
 
 private:
-    double calculateFrequencyCompensation(double freq);
-
-    template<typename T>
-    T clamp(const T& value, const T& low, const T& high) {
-        return (value < low) ? low : ((value > high) ? high : value);
-    }
+    static double calculateFrequencyCompensation(double freq);
 };
 
 #endif // VOICE_H

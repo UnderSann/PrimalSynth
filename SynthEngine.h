@@ -5,49 +5,46 @@
 #include "Params/Constants.h"
 #include <RtAudio.h>
 #include <mutex>
-#include <map>
-#include <set>
+#include <atomic>
+#include <array>
 #include <vector>
+#include <functional>
 
 class SynthEngine {
 private:
     std::vector<Voice> voices;
-    std::map<int, Voice*> activeNotes; // keyIndex -> Voice*
+    std::array<Voice*, Constants::TOTAL_NOTES> activeNotes;
+    std::array<bool, Constants::TOTAL_NOTES> sustainedNotes;
     std::mutex voiceMutex;
 
     WaveType currentWaveType;
-    double masterVolume;
+    std::atomic<double> masterVolume;
     unsigned long nextNoteId;
 
     bool running;
     RtAudio dac;
 
     // MIDI параметры
-    double pitchBend; // -1.0 до +1.0
-    double pitchBendRange; // в полутонах (обычно 2)
+    double pitchBend;          // -1.0 до +1.0
+    double pitchBendRange;     // в полутонах (обычно 2)
     bool sustainPedalActive;
-    std::set<int> sustainedNotes;
-    double expression; // 0.0 - 1.0
+    double expression;         // 0.0 - 1.0
 
-    std::map<int, Voice*> noteInfoMap;
+    // LFO параметры
+    double lfoRate;
+    double lfoDepth;
 
+    double tuningFrequency = 440.0;
 
-
-    //ЭТО LFO!!!!!!
-    double lfoRate;     // Текущая скорость LFO
-    double lfoDepth;    // Текущая глубина LFO
 public:
     SynthEngine();
     ~SynthEngine();
 
-    const int INDEX_A0 = 21;
+    static constexpr int INDEX_A0 = 21;
 
-    void setTuningFrequency(double freq) {
-        tuningFrequency = freq;
-    }
-    double getTuningFrequency() const {
-        return tuningFrequency;
-    }
+    void setTuningFrequency(double freq) { tuningFrequency = freq; }
+    double getTuningFrequency() const { return tuningFrequency; }
+
     void start();
     void stop();
 
@@ -73,8 +70,7 @@ public:
 
     void setPitchBendRange(double semitones) { pitchBendRange = semitones; }
 
-
-    // LFO управление ЭТО НОВОЕ ПОТОМ НУЖНО СЬЕСТЬ!!!!!!!!
+    // LFO управление
     void setLFORate(double rate);
     void setLFODepth(double depth);
     double getLFORate() const { return lfoRate; }
@@ -85,7 +81,6 @@ private:
     Voice* findVoiceByKeyIndex(int keyIndex);
     void updatePitchBendForAllNotes();
 
-    double tuningFrequency = 440.0;
     static int audioCallback(void *outputBuffer, void *inputBuffer,
                              unsigned int nBufferFrames, double streamTime,
                              RtAudioStreamStatus status, void *userData);

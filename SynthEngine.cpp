@@ -5,11 +5,6 @@
 #include <cmath>
 #include <QDebug>
 
-template<typename T>
-T clamp(const T& value, const T& low, const T& high) {
-    return (value < low) ? low : ((value > high) ? high : value);
-}
-
 using namespace Constants;
 
 SynthEngine::SynthEngine()
@@ -18,21 +13,18 @@ SynthEngine::SynthEngine()
     , nextNoteId(1)
     , running(false)
     , pitchBend(0.0)
-    , pitchBendRange(2.0) // 2 полутона по умолчанию
+    , pitchBendRange(2.0)
     , sustainPedalActive(false)
     , expression(1.0)
-
-    //LFOO!!!!!!
-    , lfoRate(Constants::DEFAULT_LFO_RATE)      // Инициализация LFO
-    , lfoDepth(Constants::DEFAULT_LFO_DEPTH)    // Инициализация LFO
-    {
+    , lfoRate(Constants::DEFAULT_LFO_RATE)
+    , lfoDepth(Constants::DEFAULT_LFO_DEPTH)
+{
+    activeNotes.fill(nullptr);
+    sustainedNotes.fill(false);
 
     voices.resize(POLYPHONY_VOICES);
-
     for (Voice& voice : voices) {
         voice.setWaveType(currentWaveType);
-
-        //LFO НОВОЕ
         voice.setModulation(lfoRate, lfoDepth);
     }
 
@@ -43,87 +35,74 @@ SynthEngine::~SynthEngine() {
     stop();
 }
 
-//Новые LFO ПРиколы
 void SynthEngine::setLFORate(double rate) {
     std::lock_guard<std::mutex> lock(voiceMutex);
-    lfoRate = clamp(rate, 0.001, Constants::MAX_LFO_RATE);
+    lfoRate = std::clamp(rate, 0.001, Constants::MAX_LFO_RATE);
 
     for (Voice& voice : voices) {
         voice.setModulation(lfoRate, lfoDepth);
     }
-
-    qDebug() << "LFO Rate set to:" << lfoRate << "Hz";
 }
 
 void SynthEngine::setLFODepth(double depth) {
     std::lock_guard<std::mutex> lock(voiceMutex);
-    lfoDepth = clamp(depth, 0.0, Constants::MAX_LFO_DEPTH);
+    lfoDepth = std::clamp(depth, 0.0, Constants::MAX_LFO_DEPTH);
 
     for (Voice& voice : voices) {
         voice.setModulation(lfoRate, lfoDepth);
     }
-
-    qDebug() << "LFO Depth set to:" << lfoDepth;
 }
 
-
-//Участок MIDI функций
 void SynthEngine::handleMidiNoteOn(int note, int velocity) {
-    int keyIndex = note - 21;
+    int keyIndex = note - INDEX_A0;
 
-    if (keyIndex >= 0 && keyIndex < 88) {
-        double frequency = tuningFrequency  * std::pow(2.0, (note - 69) / 12.0);
+    if (keyIndex >= 0 && keyIndex < TOTAL_NOTES) {
+        double frequency = tuningFrequency * std::pow(2.0, (note - 69) / 12.0);
         double normalizedVelocity = velocity / 127.0;
         noteOn(keyIndex, frequency, normalizedVelocity);
-        qDebug() << "MIDI Note On:" << note << "velocity:" << velocity << "-> keyIndex:" << keyIndex << "freq:" << frequency;
     }
 }
 
 void SynthEngine::handleMidiNoteOff(int note) {
-    int keyIndex = note - 21;
-    if (keyIndex >= 0 && keyIndex < 88) {
+    int keyIndex = note - INDEX_A0;
+    if (keyIndex >= 0 && keyIndex < TOTAL_NOTES) {
         noteOff(keyIndex);
-        qDebug() << "MIDI Note Off:" << note << "-> keyIndex:" << keyIndex;
     }
 }
 
 void SynthEngine::handlePitchBend(double value) {
-    // value от -8192 до +8192, нормализуем до -1.0 - +1.0
-
-    double normalizedValue = clamp(value / 8192.0, -1.0, 1.0);
+    double normalizedValue = std::clamp(value / 8192.0, -1.0, 1.0);
 
     if (pitchBend != normalizedValue) {
         pitchBend = normalizedValue;
         updatePitchBendForAllNotes();
-        qDebug() << "Pitch bend:" << pitchBend;
     }
 }
+
 void SynthEngine::handleSustainPedal(bool pressed) {
     if (sustainPedalActive != pressed) {
         sustainPedalActive = pressed;
 
         if (!pressed) {
-            // Отпускаем педаль - ВСЕ sustained ноты переводим в нормальный release
             std::lock_guard<std::mutex> lock(voiceMutex);
-            for (int keyIndex : sustainedNotes) {
-                Voice* voice = findVoiceByKeyIndex(keyIndex);
-                if (voice && voice->isActive()) {
-                    voice->noteOff();
-                    qDebug() << "Sustained note forced to normal release:" << keyIndex;
+            for (int i = 0; i < TOTAL_NOTES; ++i) {
+                if (sustainedNotes[i]) {
+                    Voice* voice = activeNotes[i];
+                    if (voice && voice->isActive()) {
+                        voice->noteOff();
+                    }
+                    activeNotes[i] = nullptr;
+                    sustainedNotes[i] = false;
                 }
             }
-            qDebug() << "Sustain pedal released";
-        } else {
-            qDebug() << "Sustain pedal pressed";
         }
     }
 }
 
-
 void SynthEngine::handleModulation(double value) {
     double normalizedValue = value / 127.0;
-    double modRate = 5.0; // 5 Hz
-    double modDepth = normalizedValue * 0.1; // до 10% глубины
+    double modRate = 5.0;
+    double modDepth = normalizedValue * 0.1;
 
     std::lock_guard<std::mutex> lock(voiceMutex);
     for (Voice& voice : voices) {
@@ -131,72 +110,64 @@ void SynthEngine::handleModulation(double value) {
             voice.setModulation(modRate, modDepth);
         }
     }
-
-    qDebug() << "Modulation:" << normalizedValue;
 }
 
 void SynthEngine::handleExpression(double value) {
-    expression = clamp(value / 127.0, 0.0, 1.0);
-    // Применяем expression к громкости
-    double effectiveVolume = masterVolume * expression;
+    expression = std::clamp(value / 127.0, 0.0, 1.0);
+    double effectiveVolume = masterVolume.load(std::memory_order_relaxed) * expression;
     setVolume(effectiveVolume);
-    qDebug() << "Expression:" << expression;
 }
 
 void SynthEngine::handleControlChange(int controller, int value) {
     switch (controller) {
-    case 1:  // Modulation Wheel
+    case 1:
         handleModulation(value);
         break;
-    case 7:  // Channel Volume
+    case 7:
         setVolume(value / 127.0);
         break;
-    case 11: // Expression
+    case 11:
         handleExpression(value);
         break;
-    case 64: // Sustain Pedal
+    case 64:
         handleSustainPedal(value >= 64);
         break;
     default:
-        qDebug() << "Control Change - Controller:" << controller << "Value:" << value;
         break;
     }
 }
 
 void SynthEngine::updatePitchBendForAllNotes() {
     std::lock_guard<std::mutex> lock(voiceMutex);
+    double bendFactor = std::pow(2.0, (pitchBend * pitchBendRange) / 12.0);
 
-    for (std::pair<const int, Voice*>&  pair  : activeNotes) {
-        Voice* noteVoice = pair.second;
-        if (noteVoice->isActive()) {
-            double bendFactor = std::pow(2.0, (pitchBend * pitchBendRange) / 12.0);
-            double bentFrequency = noteVoice->getBaseFrequency() * bendFactor;
-            noteVoice->updateFrequency(bentFrequency);
+    for (Voice* noteVoice : activeNotes) {
+        if (noteVoice && noteVoice->isActive()) {
+            noteVoice->updateFrequency(noteVoice->getBaseFrequency() * bendFactor);
         }
     }
 }
-//Далее Базовые функции класса
+
 void SynthEngine::updateActiveNotesFrequencies(const std::function<double(int)>& frequencyProvider) {
     std::lock_guard<std::mutex> lock(voiceMutex);
+    double bendFactor = std::pow(2.0, (pitchBend * pitchBendRange) / 12.0);
 
-    for (std::pair<const int, Voice*>&  pair  : activeNotes) {
-        int keyIndex = pair.first;
-        Voice* noteVoice = pair.second;
-        double newFrequency = frequencyProvider(keyIndex);
-        if (newFrequency > 0 && noteVoice->isActive()) {
-            noteVoice->setFrequency(newFrequency);
-            // Учитываем pitch bend при обновлении
-            double bendFactor = std::pow(2.0, (pitchBend * pitchBendRange) / 12.0);
-            double bentFrequency = newFrequency * bendFactor;
-            noteVoice->updateFrequency(bentFrequency);
+    for (int i = 0; i < TOTAL_NOTES; ++i) {
+        Voice* noteVoice = activeNotes[i];
+        if (noteVoice && noteVoice->isActive()) {
+            double newFrequency = frequencyProvider(i);
+            if (newFrequency > 0.0) {
+                noteVoice->setBaseFrequency(newFrequency);
+                noteVoice->updateFrequency(newFrequency * bendFactor);
+            }
         }
     }
 }
 
 void SynthEngine::silenceAllVoices() {
     std::lock_guard<std::mutex> lock(voiceMutex);
-    activeNotes.clear();
-    sustainedNotes.clear();
+    activeNotes.fill(nullptr);
+    sustainedNotes.fill(false);
     for (Voice& voice : voices) {
         voice.noteOff();
     }
@@ -216,7 +187,6 @@ Voice* SynthEngine::findFreeVoice() {
         if (voice.getAmplitude() < Constants::VOICE_STEAL_THRESHOLD) {
             return &voice;
         }
-
         if (voice.getAmplitude() < minAmplitude) {
             minAmplitude = voice.getAmplitude();
             bestCandidate = &voice;
@@ -227,69 +197,63 @@ Voice* SynthEngine::findFreeVoice() {
 }
 
 Voice* SynthEngine::findVoiceByKeyIndex(int keyIndex) {
-    std::map<int, Voice*>::iterator it = activeNotes.find(keyIndex);
-    if (it != activeNotes.end()) {
-        return it->second;
+    if (keyIndex >= 0 && keyIndex < TOTAL_NOTES) {
+        return activeNotes[keyIndex];
     }
     return nullptr;
 }
 
 void SynthEngine::noteOn(int keyIndex, double frequency, double velocity) {
+    if (keyIndex < 0 || keyIndex >= TOTAL_NOTES) return;
+
     std::lock_guard<std::mutex> lock(voiceMutex);
 
-    Voice* existingVoice = findVoiceByKeyIndex(keyIndex);
+    Voice* existingVoice = activeNotes[keyIndex];
     if (existingVoice) {
         existingVoice->noteOn(frequency, nextNoteId++, velocity);
-        activeNotes[keyIndex] = existingVoice;
+        sustainedNotes[keyIndex] = false;
         return;
     }
 
     Voice* voice = findFreeVoice();
     if (voice) {
-        // Освобождаем голос если он уже играет другую ноту
-        for (std::map<int, Voice*>::iterator it = activeNotes.begin(); it != activeNotes.end(); ) {
-            if (it->second == voice) {
-                it = activeNotes.erase(it);
-            } else {
-                ++it;
+        // Отвязываем голос, если он ранее был привязан к другой клавише
+        for (int i = 0; i < TOTAL_NOTES; ++i) {
+            if (activeNotes[i] == voice) {
+                activeNotes[i] = nullptr;
+                sustainedNotes[i] = false;
             }
         }
 
         voice->noteOn(frequency, nextNoteId++, velocity);
         activeNotes[keyIndex] = voice;
+        sustainedNotes[keyIndex] = false;
 
-        // Учитываем pitch bend для новой ноты
         if (pitchBend != 0.0) {
             double bendFactor = std::pow(2.0, (pitchBend * pitchBendRange) / 12.0);
-            double bentFrequency = frequency * bendFactor;
-            voice->updateFrequency(bentFrequency);
+            voice->updateFrequency(frequency * bendFactor);
         }
     }
 }
 
 void SynthEngine::noteOff(int keyIndex) {
+    if (keyIndex < 0 || keyIndex >= TOTAL_NOTES) return;
+
     std::lock_guard<std::mutex> lock(voiceMutex);
 
-    Voice* voice = findVoiceByKeyIndex(keyIndex);
+    Voice* voice = activeNotes[keyIndex];
     if (!voice) return;
 
     if (sustainPedalActive) {
-        // При нажатой педали - добавляем в sustained
-        sustainedNotes.insert(keyIndex);
-
-        // ВСЕГДА начинаем затухание, независимо от текущей фазы envelope
+        sustainedNotes[keyIndex] = true;
         voice->startSustainDecay();
-
-        qDebug() << "Note sustained with decay - Key:" << keyIndex
-                 << "Envelope state:" << voice->getEnvelopeState();
     } else {
-        // Нормальное отключение
         voice->noteOff();
-        activeNotes.erase(keyIndex);
-        sustainedNotes.erase(keyIndex);
-        qDebug() << "Note released normally:" << keyIndex;
+        activeNotes[keyIndex] = nullptr;
+        sustainedNotes[keyIndex] = false;
     }
 }
+
 void SynthEngine::setWaveType(WaveType type) {
     std::lock_guard<std::mutex> lock(voiceMutex);
     currentWaveType = type;
@@ -300,7 +264,8 @@ void SynthEngine::setWaveType(WaveType type) {
 
 void SynthEngine::setVolume(double volume) {
     double safeVolume = std::pow(volume, 1.5);
-    masterVolume = clamp(safeVolume, 0.0, Constants::MASTER_MAX_LEVEL);
+    masterVolume.store(std::clamp(safeVolume, 0.0, Constants::MASTER_MAX_LEVEL),
+                       std::memory_order_relaxed);
 }
 
 void SynthEngine::setADSREnvelope(double attack, double decay, double sustain, double release) {
@@ -320,28 +285,25 @@ void SynthEngine::setCustomWaveform(const QVector<float>& waveform) {
 void SynthEngine::start() {
     if (running) return;
 
-    // Проверка наличия аудиоустройств
     if (dac.getDeviceCount() < 1) {
         throw std::runtime_error("No audio devices found");
     }
 
-    silenceAllVoices();  // Гарантируем чистый старт
+    silenceAllVoices();
 
-    // Настройка параметров аудиопотока
     RtAudio::StreamParameters parameters;
-    parameters.deviceId = dac.getDefaultOutputDevice();  // Устройство по умолчанию
-    parameters.nChannels = 1;                            // Моно звук
+    parameters.deviceId = dac.getDefaultOutputDevice();
+    parameters.nChannels = 1;
     parameters.firstChannel = 0;
 
-    unsigned int bufferFrames = BUFFER_FRAMES;  // 256 сэмплов
+    unsigned int bufferFrames = BUFFER_FRAMES;
 
     try {
         RtAudio::StreamOptions options;
-        options.flags = RTAUDIO_SCHEDULE_REALTIME;  // Приоритет реального времени
-        options.numberOfBuffers = 4;                // Буферизация для стабильности
-        options.priority = 1;                       // Высокий приоритет
+        options.flags = RTAUDIO_SCHEDULE_REALTIME;
+        options.numberOfBuffers = 4;
+        options.priority = 1;
 
-        // Открываем аудиопоток с callback функцией
         dac.openStream(&parameters, nullptr, RTAUDIO_FLOAT64,
                        SAMPLE_RATE, &bufferFrames,
                        &SynthEngine::audioCallback, this, &options);
@@ -379,8 +341,6 @@ int SynthEngine::audioCallback(void *outputBuffer, void *inputBuffer,
     (void)inputBuffer;
     (void)streamTime;
 
-    const double VOLUME_LIMIT=0.99;
-
     SynthEngine* engine = static_cast<SynthEngine*>(userData);
     double* buffer = static_cast<double*>(outputBuffer);
 
@@ -388,59 +348,31 @@ int SynthEngine::audioCallback(void *outputBuffer, void *inputBuffer,
         return 1;
     }
 
-    std::lock_guard<std::mutex> lock(engine->voiceMutex);
-
-    // Очищаем буфер
     std::fill(buffer, buffer + nBufferFrames, 0.0);
 
-    // Удаляем полностью затухшие ноты из sustainedNotes
-    std::set<int>::iterator it = engine->sustainedNotes.begin();
-    while (it != engine->sustainedNotes.end()) {
-        int keyIndex = *it;
-        Voice* voice = engine->findVoiceByKeyIndex(keyIndex);
-        if (!voice || !voice->isActive()) {
-            // Нота полностью затухла - удаляем из всех коллекций
-            engine->activeNotes.erase(keyIndex);
-            it = engine->sustainedNotes.erase(it);
-        } else {
-            ++it;
-        }
+    // Не блокируем аудио-поток, если UI-поток в эту микросекунду держит мьютекс
+    std::unique_lock<std::mutex> lock(engine->voiceMutex, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        return 0;
     }
 
     bool anyActive = false;
-    double peak = 0.0;
 
-    // Миксинг
     for (Voice& voice : engine->voices) {
         if (voice.isActive()) {
             anyActive = true;
-            for (unsigned int i = 0; i < nBufferFrames; i++) {
-                double sample = voice.process();
-                buffer[i] += sample;
-
-                // Отслеживаем пик для защиты
-                double absSample = std::abs(buffer[i]);
-                if (absSample > peak) {
-                    peak = absSample;
-                }
+            for (unsigned int i = 0; i < nBufferFrames; ++i) {
+                buffer[i] += voice.process();
             }
         }
     }
 
-    // Применяем громкость и защиту от клиппинга
     if (anyActive) {
-        for (unsigned int i = 0; i < nBufferFrames; i++) {
-            // Применяем мастер-громкость
-            buffer[i] *= engine->masterVolume;
-
-            // Мягкий клиппинг
-            if (buffer[i] > VOLUME_LIMIT) {
-                buffer[i] = VOLUME_LIMIT;
-            }
-            if (buffer[i] < -VOLUME_LIMIT) {
-                buffer[i] = -VOLUME_LIMIT;
-            }
+        const double vol = engine->masterVolume.load(std::memory_order_relaxed);
+        for (unsigned int i = 0; i < nBufferFrames; ++i) {
+            buffer[i] = std::tanh(buffer[i] * vol);
         }
     }
+
     return 0;
 }

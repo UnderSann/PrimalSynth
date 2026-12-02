@@ -11,19 +11,12 @@ public:
         SUSTAIN_DECAY,      // Специальная фаза затухания при сустейн-педали
         RELEASE             // Фаза затухания
     };
+
     ADSREnvelope();
 
-    bool isInReleasePhase() const {
-        return state == RELEASE;
-    }
-
-    bool isInSustainDecayPhase() const {
-        return state == SUSTAIN_DECAY;
-    }
-
-    State getState() const {
-        return state;
-    }
+    bool isInReleasePhase() const { return state == RELEASE; }
+    bool isInSustainDecayPhase() const { return state == SUSTAIN_DECAY; }
+    State getState() const { return state; }
 
     void noteOn();
     void noteOff();
@@ -37,6 +30,7 @@ public:
 
 private:
     void recalculateRates();
+    double calcExpCoeff(double timeSec) const;
 
     State state;
     double sampleRate;
@@ -47,11 +41,10 @@ private:
     double sustainLevel;
     double releaseTime;
 
-    double attackRate;
-    double decayRate;
-    double releaseRate;
-    double sustainDecayRate;
-    double releaseStartLevel;
+    double attackCoeff;
+    double decayCoeff;
+    double releaseCoeff;
+    double sustainDecayCoeff;
 };
 
 #endif // ADSRENVELOPE_H

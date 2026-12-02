@@ -2,38 +2,37 @@
 #define CONSTANTS_H
 
 #include <cstddef>
+#include <QtGlobal>
 
 namespace Constants {
 // Audio settings
-const unsigned int SAMPLE_RATE = 44100;
-const unsigned int BUFFER_FRAMES = 256;
-const int POLYPHONY_VOICES = 15;
-
+inline constexpr unsigned int SAMPLE_RATE = 44100;
+inline constexpr unsigned int BUFFER_FRAMES = 256;
+inline constexpr int POLYPHONY_VOICES = 15;
 
 // Gain staging
-const double ENVELOPE_MAX_LEVEL = 1.0;
-const double MASTER_MAX_LEVEL = 0.5;
-
-constexpr double OSCILLATOR_LEVEL = 0.7;
-constexpr double MAX_PEAK_LEVEL = 0.9;
-constexpr double SAFE_HEADROOM = 0.1;
+inline constexpr double ENVELOPE_MAX_LEVEL = 1.0;
+inline constexpr double MASTER_MAX_LEVEL = 0.5;
+inline constexpr double OSCILLATOR_LEVEL = 0.7;
+inline constexpr double MAX_PEAK_LEVEL = 0.9;
+inline constexpr double SAFE_HEADROOM = 0.1;
 
 // ADSR defaults (в миллисекундах)
-const double DEFAULT_ATTACK_MS = 50.0;
-const double DEFAULT_DECAY_MS = 100.0;
-const double DEFAULT_SUSTAIN = 0.7;
-const double DEFAULT_RELEASE_MS = 200.0;
+inline constexpr double DEFAULT_ATTACK_MS = 50.0;
+inline constexpr double DEFAULT_DECAY_MS = 100.0;
+inline constexpr double DEFAULT_SUSTAIN = 0.7;
+inline constexpr double DEFAULT_RELEASE_MS = 200.0;
 
 // LFO defaults
-constexpr double DEFAULT_LFO_RATE = 5.0;      // Hz
-constexpr double DEFAULT_LFO_DEPTH = 0.0;     // 0-1.0
-constexpr double MAX_LFO_RATE = 20.0;         // Hz
-constexpr double MAX_LFO_DEPTH = 0.5;         // 50% modulation
+inline constexpr double DEFAULT_LFO_RATE = 5.0;      // Hz
+inline constexpr double DEFAULT_LFO_DEPTH = 0.0;     // 0-1.0
+inline constexpr double MAX_LFO_RATE = 20.0;         // Hz
+inline constexpr double MAX_LFO_DEPTH = 0.5;         // 50% modulation
 
 // Voice management
-const double VOICE_STEAL_THRESHOLD = 0.1;
+inline constexpr double VOICE_STEAL_THRESHOLD = 0.1;
+inline constexpr int TOTAL_NOTES = 88;
 
-const int TOTAL_NOTES = 88;
 // Piano Keyboard Mapping
 namespace PianoMapping {
 struct KeyMapping {
@@ -42,7 +41,7 @@ struct KeyMapping {
     const char* description;
 };
 
-const KeyMapping KEY_MAPPINGS[] = {
+inline constexpr KeyMapping KEY_MAPPINGS[] = {
     // Основной ряд
     {44, 39, "c -> C4"}, {45, 41, "v -> D4"}, {46, 43, "b -> E4"},
     {47, 44, "n -> F4"}, {48, 46, "m -> G4"}, {49, 48, ", -> A4"},
@@ -66,13 +65,13 @@ const KeyMapping KEY_MAPPINGS[] = {
     {11, 66, "0 -> D#6"}, {13, 69, "= -> F#6"}
 };
 
-const size_t MAPPING_COUNT = sizeof(KEY_MAPPINGS) / sizeof(KeyMapping);
+inline constexpr size_t MAPPING_COUNT = sizeof(KEY_MAPPINGS) / sizeof(KeyMapping);
 }
 
-// Preset File Formataaa
+// Preset File Format
 namespace Preset {
-const quint32 FILE_TYPE = 0x53594E54; // "SYNT" в hex
-const quint16 FILE_VERSION = 1;
+inline constexpr quint32 FILE_TYPE = 0x53594E54; // "SYNT" в hex
+inline constexpr quint16 FILE_VERSION = 1;
 }
 
 } // namespace Constants
