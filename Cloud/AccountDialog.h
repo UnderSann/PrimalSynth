@@ -9,6 +9,7 @@
 #include <QCheckBox>
 #include <QLabel>
 #include <QListWidget>
+#include <QIcon>
 #include <QMap>
 #include <QByteArray>
 #include "FirebaseManager.h"
@@ -19,25 +20,32 @@ class AccountDialog : public QDialog {
 public:
     explicit AccountDialog(FirebaseManager* firebase,
                            const QString& localPresetsDir,
+                           const QString& currentPresetName,
+                           int initialTab = 0,
+                           bool focusSaveField = false,
                            QWidget* parent = nullptr);
+
+    void notifyLocalPresetSaved(const QString& presetName);
 
 signals:
     void requestSaveCurrentPreset(const QString& presetName);
-    void requestLoadPresetData(const QByteArray& rawData);
+    void requestLoadPresetData(const QString& presetName, const QByteArray& rawData);
 
 private slots:
     void onLoginClicked();
     void onRegisterClicked();
     void onLogoutClicked();
+    void onDeleteAccountClicked();
 
     void onAuthSuccess(const QString& email);
     void onAuthError(const QString& errorMessage);
     void onSignedOut();
+    void onAccountDeleted();
 
     void onRefreshPresetsClicked();
-    void onSaveToCloudClicked();
-    void onLoadFromCloudClicked();
-    void onDeleteFromCloudClicked();
+    void onSavePresetClicked();
+    void onLoadPresetClicked();
+    void onDeletePresetClicked();
     void onSyncClicked();
 
     void onPresetsLoaded(const QMap<QString, QByteArray>& presets);
@@ -49,22 +57,41 @@ private:
     void setupUI();
     void setBusy(bool busy);
     void setStatus(QLabel* label, const QString& text, bool isError = false);
+    void loadLocalPresets();
+    void rebuildPresetsList();
+    void updateCloudControlsState();
+    QIcon createCloudIcon(bool synced) const;
 
     FirebaseManager* m_firebase;
     QString m_localPresetsDir;
-    QMap<QString, QByteArray> m_cachedPresets;
+    QMap<QString, QByteArray> m_localPresets;
+    QMap<QString, QByteArray> m_cloudPresets;
     int m_pendingSyncUploads = 0;
 
-    QStackedWidget* m_stack;
+    QIcon m_cloudSyncedIcon;
+    QIcon m_cloudOfflineIcon;
 
-    // Вкладка входа
+    QTabWidget* m_mainTabs;
+
+    // Вкладка 0: Пресеты (локальные + облачные)
+    QLineEdit* m_presetNameEdit;
+    QPushButton* m_saveButton;
+    QListWidget* m_presetsList;
+    QPushButton* m_loadButton;
+    QPushButton* m_deleteButton;
+    QPushButton* m_refreshButton;
+    QPushButton* m_syncButton;
+    QLabel* m_presetsStatusLabel;
+
+    // Вкладка 1: Аккаунт
+    QStackedWidget* m_accountStack;
     QTabWidget* m_authTabs;
+
     QLineEdit* m_loginEmailEdit;
     QLineEdit* m_loginPassEdit;
     QCheckBox* m_loginShowPass;
     QPushButton* m_loginButton;
 
-    // Вкладка регистрации
     QLineEdit* m_regEmailEdit;
     QLineEdit* m_regPassEdit;
     QLineEdit* m_regConfirmEdit;
@@ -73,17 +100,10 @@ private:
 
     QLabel* m_authStatusLabel;
 
-    // Страница облака и синхронизации
     QLabel* m_userEmailLabel;
     QPushButton* m_logoutButton;
-    QListWidget* m_presetsList;
-    QLineEdit* m_newPresetNameEdit;
-    QPushButton* m_saveCloudButton;
-    QPushButton* m_loadCloudButton;
-    QPushButton* m_deleteCloudButton;
-    QPushButton* m_refreshButton;
-    QPushButton* m_syncButton;
-    QLabel* m_cloudStatusLabel;
+    QPushButton* m_deleteAccountButton;
+    QLabel* m_profileStatusLabel;
 };
 
 #endif // ACCOUNTDIALOG_H

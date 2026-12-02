@@ -14,6 +14,8 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent),
     activeKeysCount(0),
     synth(),
+    currentPresetName(""),
+    currentPresetLabel(nullptr),
     firebaseManager(nullptr),
     accountButton(nullptr),
     mixerScrollArea(nullptr),
@@ -48,9 +50,16 @@ void MainWindow::setupUI() {
         accountButton->setText("Аккаунт");
     });
 
-    // 1. Верхняя панель с кнопкой Аккаунт справа сверху
+    // 1. Верхняя панель: название текущего пресета слева, кнопка Аккаунт справа
     QHBoxLayout* topBarLayout = new QHBoxLayout();
-    topBarLayout->setContentsMargins(0, 0, 0, 0);
+    topBarLayout->setContentsMargins(4, 0, 0, 0);
+
+    currentPresetLabel = new QLabel("Пресет: Без названия", this);
+    QFont presetFont = currentPresetLabel->font();
+    presetFont.setBold(true);
+    currentPresetLabel->setFont(presetFont);
+    topBarLayout->addWidget(currentPresetLabel);
+
     topBarLayout->addStretch();
 
     accountButton = new QPushButton("Аккаунт", this);
@@ -75,6 +84,12 @@ void MainWindow::setupUI() {
     mainLayout->addWidget(mixerScrollArea, 1);
 
     connect(mixerPanel, &MixerPanel::octaveShiftChanged, this, &MainWindow::onOctaveShiftChanged);
+    connect(mixerPanel, &MixerPanel::requestSavePreset, this, [this]() {
+        openPresetAccountDialog(0, true);
+    });
+    connect(mixerPanel, &MixerPanel::requestLoadPreset, this, [this]() {
+        openPresetAccountDialog(0, false);
+    });
 
     // 3. Статично закреплённая клавиатура пианино
     pianoKeyboard = new PianoKeyboard(&synth, this);
@@ -143,22 +158,52 @@ void MainWindow::setupUI() {
     });
 }
 
-void MainWindow::onAccountClicked() {
-    AccountDialog dialog(firebaseManager, mixerPanel->getPresetsDirectory(), this);
+void MainWindow::setCurrentPresetName(const QString& name) {
+    currentPresetName = name.trimmed();
+    if (currentPresetName.isEmpty()) {
+        currentPresetLabel->setText("Пресет: Без названия");
+    } else {
+        currentPresetLabel->setText("Пресет: " + currentPresetName);
+    }
+}
 
-    connect(&dialog, &AccountDialog::requestSaveCurrentPreset, this, [this](const QString& presetName) {
-        QByteArray presetData = mixerPanel->serializePreset();
-        firebaseManager->savePreset(presetName, presetData);
+void MainWindow::openPresetAccountDialog(int initialTab, bool focusSaveField) {
+    AccountDialog dialog(firebaseManager,
+                         mixerPanel->getPresetsDirectory(),
+                         currentPresetName,
+                         initialTab,
+                         focusSaveField,
+                         this);
+
+    connect(&dialog, &AccountDialog::requestSaveCurrentPreset, this, [this, &dialog](const QString& presetName) {
+        if (!mixerPanel->savePresetByName(presetName)) {
+            QMessageBox::warning(this, "Ошибка", "Не удалось сохранить пресет локально.");
+            return;
+        }
+        setCurrentPresetName(presetName);
+        dialog.notifyLocalPresetSaved(presetName);
+
+        if (firebaseManager->isLoggedIn()) {
+            QByteArray presetData = mixerPanel->serializePreset();
+            firebaseManager->savePreset(presetName, presetData);
+        }
     });
 
-    connect(&dialog, &AccountDialog::requestLoadPresetData, this, [this](const QByteArray& rawData) {
-        if (!mixerPanel->deserializePreset(rawData)) {
-            QMessageBox::warning(this, "Ошибка", "Не удалось применить пресет из облака.");
+    connect(&dialog, &AccountDialog::requestLoadPresetData, this, [this](const QString& presetName, const QByteArray& rawData) {
+        if (mixerPanel->deserializePreset(rawData)) {
+            setCurrentPresetName(presetName);
+        } else {
+            QMessageBox::warning(this, "Ошибка", "Не удалось загрузить пресет.");
         }
     });
 
     dialog.exec();
     pianoKeyboard->setKeyboardFocus();
+}
+
+void MainWindow::onAccountClicked() {
+    int tab = firebaseManager->isLoggedIn() ? 0 : 1;
+    openPresetAccountDialog(tab, false);
 }
 
 void MainWindow::onMidiConnected(const QString& portName) {

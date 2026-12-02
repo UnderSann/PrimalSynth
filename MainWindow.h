@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <QScrollArea>
 #include <QPushButton>
+#include <QLabel>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include "SynthEngine.h"
@@ -40,10 +41,14 @@ private:
     void setupUI();
     void cleanup();
     void centerKeyboardInScroll(QScrollArea* scrollArea);
+    void openPresetAccountDialog(int initialTab, bool focusSaveField);
+    void setCurrentPresetName(const QString& name);
 
     int activeKeysCount;
     SynthEngine synth;
 
+    QString currentPresetName;
+    QLabel* currentPresetLabel;
     FirebaseManager* firebaseManager;
     QPushButton* accountButton;
     QScrollArea* mixerScrollArea;

@@ -10,7 +10,6 @@
 #include <QVBoxLayout>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QFileDialog>
 #include <QMessageBox>
 #include <QByteArray>
 #include "SynthEngine.h"
@@ -26,10 +25,10 @@ public:
     double getTuningFrequency() const { return tuningFrequency; }
     int getOctaveShift() const { return octaveShift; }
 
-    // Сериализация и путь к локальным пресетам (для облачной синхронизации)
     QByteArray serializePreset() const;
     bool deserializePreset(const QByteArray& data);
     QString getPresetsDirectory() const;
+    bool savePresetByName(const QString& presetName);
 
 signals:
     void waveformChanged(int type);
@@ -37,6 +36,8 @@ signals:
     void tuningChanged(double frequency);
     void octaveShiftChanged(int shift);
     void requestKeyboardFocus();
+    void requestSavePreset();
+    void requestLoadPreset();
 
     void lfoRateChanged(double rate);
     void lfoDepthChanged(double depth);
@@ -58,8 +59,6 @@ private:
     void setupUI();
     void setTuningFrequency(double frequency);
     void ensurePresetsDirectoryExists() const;
-    bool saveSynthPreset(const QString& filename);
-    bool loadSynthPreset(const QString& filename);
 
     SynthEngine* synth;
     QComboBox* waveTypeCombo;

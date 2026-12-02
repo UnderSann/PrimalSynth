@@ -29,6 +29,57 @@ void FirebaseManager::signOut() {
     emit signedOut();
 }
 
+void FirebaseManager::deleteAccount() {
+    if (!isLoggedIn()) {
+        emit authError("Сначала войдите в аккаунт.");
+        return;
+    }
+
+    // 1. Сначала удаляем все данные пользователя из Realtime Database
+    QUrl dbUrl(QString("%1/users/%2.json?auth=%3")
+                   .arg(m_dbUrl, m_uid, m_idToken));
+
+    QNetworkRequest dbRequest(dbUrl);
+    QNetworkReply* dbReply = m_network->deleteResource(dbRequest);
+
+    connect(dbReply, &QNetworkReply::finished, this, [this, dbReply]() {
+        dbReply->deleteLater();
+        // 2. Затем удаляем сам аккаунт в Firebase Auth
+        sendDeleteAuthAccount();
+    });
+}
+
+void FirebaseManager::sendDeleteAuthAccount() {
+    QUrl url(QString("https://identitytoolkit.googleapis.com/v1/accounts:delete?key=%1")
+                 .arg(m_apiKey));
+
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+
+    QJsonObject payload;
+    payload["idToken"] = m_idToken;
+
+    QNetworkReply* reply = m_network->post(request, QJsonDocument(payload).toJson());
+
+    connect(reply, &QNetworkReply::finished, this, [this, reply]() {
+        QByteArray data = reply->readAll();
+        bool hasError = (reply->error() != QNetworkReply::NoError);
+        QString networkErr = reply->errorString();
+        reply->deleteLater();
+
+        if (hasError) {
+            emit authError(parseFirebaseError(data, networkErr));
+            return;
+        }
+
+        m_idToken.clear();
+        m_uid.clear();
+        m_email.clear();
+        emit accountDeleted();
+        emit signedOut();
+    });
+}
+
 void FirebaseManager::sendAuthRequest(const QString& endpoint, const QString& email, const QString& password) {
     QUrl url(QString("https://identitytoolkit.googleapis.com/v1/%1?key=%2")
                  .arg(endpoint, m_apiKey));
@@ -212,6 +263,8 @@ QString FirebaseManager::translateErrorCode(const QString& code) const {
     if (code.contains("USER_DISABLED")) return "Этот аккаунт заблокирован.";
     if (code.contains("TOO_MANY_ATTEMPTS_TRY_LATER"))
         return "Слишком много попыток. Попробуйте позже.";
+    if (code.contains("CREDENTIAL_TOO_OLD_LOGIN_AGAIN"))
+        return "Для удаления аккаунта нужно выйти и войти в него заново.";
     if (code.contains("Permission denied"))
         return "Нет доступа к базе данных (проверьте Rules в Firebase Console).";
     return code;

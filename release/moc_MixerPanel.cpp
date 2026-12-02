@@ -50,6 +50,8 @@ template <> constexpr inline auto MixerPanel::qt_create_metaobjectdata<qt_meta_t
         "octaveShiftChanged",
         "shift",
         "requestKeyboardFocus",
+        "requestSavePreset",
+        "requestLoadPreset",
         "lfoRateChanged",
         "rate",
         "lfoDepthChanged",
@@ -91,47 +93,51 @@ template <> constexpr inline auto MixerPanel::qt_create_metaobjectdata<qt_meta_t
         }}),
         // Signal 'requestKeyboardFocus'
         QtMocHelpers::SignalData<void()>(10, 2, QMC::AccessPublic, QMetaType::Void),
+        // Signal 'requestSavePreset'
+        QtMocHelpers::SignalData<void()>(11, 2, QMC::AccessPublic, QMetaType::Void),
+        // Signal 'requestLoadPreset'
+        QtMocHelpers::SignalData<void()>(12, 2, QMC::AccessPublic, QMetaType::Void),
         // Signal 'lfoRateChanged'
-        QtMocHelpers::SignalData<void(double)>(11, 2, QMC::AccessPublic, QMetaType::Void, {{
-            { QMetaType::Double, 12 },
-        }}),
-        // Signal 'lfoDepthChanged'
         QtMocHelpers::SignalData<void(double)>(13, 2, QMC::AccessPublic, QMetaType::Void, {{
             { QMetaType::Double, 14 },
         }}),
-        // Slot 'onWaveformChanged'
-        QtMocHelpers::SlotData<void(int)>(15, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { QMetaType::Int, 16 },
+        // Signal 'lfoDepthChanged'
+        QtMocHelpers::SignalData<void(double)>(15, 2, QMC::AccessPublic, QMetaType::Void, {{
+            { QMetaType::Double, 16 },
         }}),
-        // Slot 'onVolumeChanged'
+        // Slot 'onWaveformChanged'
         QtMocHelpers::SlotData<void(int)>(17, 2, QMC::AccessPrivate, QMetaType::Void, {{
             { QMetaType::Int, 18 },
         }}),
+        // Slot 'onVolumeChanged'
+        QtMocHelpers::SlotData<void(int)>(19, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::Int, 20 },
+        }}),
         // Slot 'onEnvelopeChanged'
-        QtMocHelpers::SlotData<void(double, double, double, double)>(19, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { QMetaType::Double, 20 }, { QMetaType::Double, 21 }, { QMetaType::Double, 22 }, { QMetaType::Double, 23 },
+        QtMocHelpers::SlotData<void(double, double, double, double)>(21, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::Double, 22 }, { QMetaType::Double, 23 }, { QMetaType::Double, 24 }, { QMetaType::Double, 25 },
         }}),
         // Slot 'onOctaveShiftChanged'
-        QtMocHelpers::SlotData<void(int)>(24, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { QMetaType::Int, 16 },
+        QtMocHelpers::SlotData<void(int)>(26, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::Int, 18 },
         }}),
         // Slot 'onTuningSliderChanged'
-        QtMocHelpers::SlotData<void(int)>(25, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { QMetaType::Int, 18 },
+        QtMocHelpers::SlotData<void(int)>(27, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::Int, 20 },
         }}),
         // Slot 'onTuningEditChanged'
-        QtMocHelpers::SlotData<void()>(26, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'onSavePresetClicked'
-        QtMocHelpers::SlotData<void()>(27, 2, QMC::AccessPrivate, QMetaType::Void),
-        // Slot 'onLoadPresetClicked'
         QtMocHelpers::SlotData<void()>(28, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onSavePresetClicked'
+        QtMocHelpers::SlotData<void()>(29, 2, QMC::AccessPrivate, QMetaType::Void),
+        // Slot 'onLoadPresetClicked'
+        QtMocHelpers::SlotData<void()>(30, 2, QMC::AccessPrivate, QMetaType::Void),
         // Slot 'onLFORateChanged'
-        QtMocHelpers::SlotData<void(int)>(29, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { QMetaType::Int, 18 },
+        QtMocHelpers::SlotData<void(int)>(31, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::Int, 20 },
         }}),
         // Slot 'onLFODepthChanged'
-        QtMocHelpers::SlotData<void(int)>(30, 2, QMC::AccessPrivate, QMetaType::Void, {{
-            { QMetaType::Int, 18 },
+        QtMocHelpers::SlotData<void(int)>(32, 2, QMC::AccessPrivate, QMetaType::Void, {{
+            { QMetaType::Int, 20 },
         }}),
     };
     QtMocHelpers::UintData qt_properties {
@@ -161,18 +167,20 @@ void MixerPanel::qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _id, 
         case 2: _t->tuningChanged((*reinterpret_cast< std::add_pointer_t<double>>(_a[1]))); break;
         case 3: _t->octaveShiftChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
         case 4: _t->requestKeyboardFocus(); break;
-        case 5: _t->lfoRateChanged((*reinterpret_cast< std::add_pointer_t<double>>(_a[1]))); break;
-        case 6: _t->lfoDepthChanged((*reinterpret_cast< std::add_pointer_t<double>>(_a[1]))); break;
-        case 7: _t->onWaveformChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
-        case 8: _t->onVolumeChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
-        case 9: _t->onEnvelopeChanged((*reinterpret_cast< std::add_pointer_t<double>>(_a[1])),(*reinterpret_cast< std::add_pointer_t<double>>(_a[2])),(*reinterpret_cast< std::add_pointer_t<double>>(_a[3])),(*reinterpret_cast< std::add_pointer_t<double>>(_a[4]))); break;
-        case 10: _t->onOctaveShiftChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
-        case 11: _t->onTuningSliderChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
-        case 12: _t->onTuningEditChanged(); break;
-        case 13: _t->onSavePresetClicked(); break;
-        case 14: _t->onLoadPresetClicked(); break;
-        case 15: _t->onLFORateChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
-        case 16: _t->onLFODepthChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
+        case 5: _t->requestSavePreset(); break;
+        case 6: _t->requestLoadPreset(); break;
+        case 7: _t->lfoRateChanged((*reinterpret_cast< std::add_pointer_t<double>>(_a[1]))); break;
+        case 8: _t->lfoDepthChanged((*reinterpret_cast< std::add_pointer_t<double>>(_a[1]))); break;
+        case 9: _t->onWaveformChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
+        case 10: _t->onVolumeChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
+        case 11: _t->onEnvelopeChanged((*reinterpret_cast< std::add_pointer_t<double>>(_a[1])),(*reinterpret_cast< std::add_pointer_t<double>>(_a[2])),(*reinterpret_cast< std::add_pointer_t<double>>(_a[3])),(*reinterpret_cast< std::add_pointer_t<double>>(_a[4]))); break;
+        case 12: _t->onOctaveShiftChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
+        case 13: _t->onTuningSliderChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
+        case 14: _t->onTuningEditChanged(); break;
+        case 15: _t->onSavePresetClicked(); break;
+        case 16: _t->onLoadPresetClicked(); break;
+        case 17: _t->onLFORateChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
+        case 18: _t->onLFODepthChanged((*reinterpret_cast< std::add_pointer_t<int>>(_a[1]))); break;
         default: ;
         }
     }
@@ -187,9 +195,13 @@ void MixerPanel::qt_static_metacall(QObject *_o, QMetaObject::Call _c, int _id, 
             return;
         if (QtMocHelpers::indexOfMethod<void (MixerPanel::*)()>(_a, &MixerPanel::requestKeyboardFocus, 4))
             return;
-        if (QtMocHelpers::indexOfMethod<void (MixerPanel::*)(double )>(_a, &MixerPanel::lfoRateChanged, 5))
+        if (QtMocHelpers::indexOfMethod<void (MixerPanel::*)()>(_a, &MixerPanel::requestSavePreset, 5))
             return;
-        if (QtMocHelpers::indexOfMethod<void (MixerPanel::*)(double )>(_a, &MixerPanel::lfoDepthChanged, 6))
+        if (QtMocHelpers::indexOfMethod<void (MixerPanel::*)()>(_a, &MixerPanel::requestLoadPreset, 6))
+            return;
+        if (QtMocHelpers::indexOfMethod<void (MixerPanel::*)(double )>(_a, &MixerPanel::lfoRateChanged, 7))
+            return;
+        if (QtMocHelpers::indexOfMethod<void (MixerPanel::*)(double )>(_a, &MixerPanel::lfoDepthChanged, 8))
             return;
     }
 }
@@ -213,14 +225,14 @@ int MixerPanel::qt_metacall(QMetaObject::Call _c, int _id, void **_a)
     if (_id < 0)
         return _id;
     if (_c == QMetaObject::InvokeMetaMethod) {
-        if (_id < 17)
+        if (_id < 19)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 17;
+        _id -= 19;
     }
     if (_c == QMetaObject::RegisterMethodArgumentMetaType) {
-        if (_id < 17)
+        if (_id < 19)
             *reinterpret_cast<QMetaType *>(_a[0]) = QMetaType();
-        _id -= 17;
+        _id -= 19;
     }
     return _id;
 }
@@ -256,14 +268,26 @@ void MixerPanel::requestKeyboardFocus()
 }
 
 // SIGNAL 5
-void MixerPanel::lfoRateChanged(double _t1)
+void MixerPanel::requestSavePreset()
 {
-    QMetaObject::activate<void>(this, &staticMetaObject, 5, nullptr, _t1);
+    QMetaObject::activate(this, &staticMetaObject, 5, nullptr);
 }
 
 // SIGNAL 6
+void MixerPanel::requestLoadPreset()
+{
+    QMetaObject::activate(this, &staticMetaObject, 6, nullptr);
+}
+
+// SIGNAL 7
+void MixerPanel::lfoRateChanged(double _t1)
+{
+    QMetaObject::activate<void>(this, &staticMetaObject, 7, nullptr, _t1);
+}
+
+// SIGNAL 8
 void MixerPanel::lfoDepthChanged(double _t1)
 {
-    QMetaObject::activate<void>(this, &staticMetaObject, 6, nullptr, _t1);
+    QMetaObject::activate<void>(this, &staticMetaObject, 8, nullptr, _t1);
 }
 QT_WARNING_POP

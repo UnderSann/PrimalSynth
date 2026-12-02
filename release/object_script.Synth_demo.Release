@@ -1,4 +1,6 @@
 release/ADSREnvelope.o
+release/AccountDialog.o
+release/FirebaseManager.o
 release/ADSRArea.o
 release/MidiArea.o
 release/PianoKey.o
@@ -13,6 +15,8 @@ release/RtAudio.o
 release/RtMidi.o
 release/MidiManager.o
 release/WaveEditor.o
+release/moc_AccountDialog.o
+release/moc_FirebaseManager.o
 release/moc_MainWindow.o
 release/moc_ADSRArea.o
 release/moc_MidiArea.o

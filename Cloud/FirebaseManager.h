@@ -17,6 +17,7 @@ public:
     void signUp(const QString& email, const QString& password);
     void signIn(const QString& email, const QString& password);
     void signOut();
+    void deleteAccount();
 
     bool isLoggedIn() const { return !m_idToken.isEmpty() && !m_uid.isEmpty(); }
     QString userEmail() const { return m_email; }
@@ -30,6 +31,7 @@ signals:
     void authSuccess(const QString& email);
     void authError(const QString& errorMessage);
     void signedOut();
+    void accountDeleted();
 
     void presetSaved(const QString& presetName);
     void presetDeleted(const QString& presetName);
@@ -38,6 +40,7 @@ signals:
 
 private:
     void sendAuthRequest(const QString& endpoint, const QString& email, const QString& password);
+    void sendDeleteAuthAccount();
     QString sanitizeKey(const QString& name) const;
     QString parseFirebaseError(const QByteArray& responseData, const QString& fallback) const;
     QString translateErrorCode(const QString& code) const;

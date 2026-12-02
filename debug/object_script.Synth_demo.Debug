@@ -1,4 +1,6 @@
 debug/ADSREnvelope.o
+debug/AccountDialog.o
+debug/FirebaseManager.o
 debug/ADSRArea.o
 debug/MidiArea.o
 debug/PianoKey.o
@@ -13,6 +15,8 @@ debug/RtAudio.o
 debug/RtMidi.o
 debug/MidiManager.o
 debug/WaveEditor.o
+debug/moc_AccountDialog.o
+debug/moc_FirebaseManager.o
 debug/moc_MainWindow.o
 debug/moc_ADSRArea.o
 debug/moc_MidiArea.o

@@ -3,70 +3,195 @@
 #include <QHBoxLayout>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QMessageBox>
+#include <QPainter>
+#include <QPainterPath>
+#include <QRadialGradient>
+#include <QPixmap>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QSettings>
+#include <QSet>
 
 AccountDialog::AccountDialog(FirebaseManager* firebase,
                              const QString& localPresetsDir,
+                             const QString& currentPresetName,
+                             int initialTab,
+                             bool focusSaveField,
                              QWidget* parent)
     : QDialog(parent)
     , m_firebase(firebase)
     , m_localPresetsDir(localPresetsDir)
 {
-    setWindowTitle("Аккаунт и облачные пресеты");
-    setMinimumSize(440, 420);
+    setWindowTitle("Пресеты и аккаунт");
+    setMinimumSize(460, 440);
+
+    m_cloudSyncedIcon = createCloudIcon(true);
+    m_cloudOfflineIcon = createCloudIcon(false);
+
     setupUI();
 
     QSettings settings("PrimalSynth", "SynthDemo");
-    QString lastEmail = settings.value("account/lastEmail").toString();
-    m_loginEmailEdit->setText(lastEmail);
+    m_loginEmailEdit->setText(settings.value("account/lastEmail").toString());
+
+    if (!currentPresetName.isEmpty()) {
+        m_presetNameEdit->setText(currentPresetName);
+    }
 
     connect(m_firebase, &FirebaseManager::authSuccess, this, &AccountDialog::onAuthSuccess);
     connect(m_firebase, &FirebaseManager::authError, this, &AccountDialog::onAuthError);
     connect(m_firebase, &FirebaseManager::signedOut, this, &AccountDialog::onSignedOut);
+    connect(m_firebase, &FirebaseManager::accountDeleted, this, &AccountDialog::onAccountDeleted);
 
     connect(m_firebase, &FirebaseManager::presetsLoaded, this, &AccountDialog::onPresetsLoaded);
     connect(m_firebase, &FirebaseManager::presetSaved, this, &AccountDialog::onPresetSaved);
     connect(m_firebase, &FirebaseManager::presetDeleted, this, &AccountDialog::onPresetDeleted);
     connect(m_firebase, &FirebaseManager::cloudError, this, &AccountDialog::onCloudError);
 
+    loadLocalPresets();
+    rebuildPresetsList();
+    updateCloudControlsState();
+
     if (m_firebase->isLoggedIn()) {
         m_userEmailLabel->setText("Пользователь: " + m_firebase->userEmail());
-        m_stack->setCurrentIndex(1);
-        setStatus(m_cloudStatusLabel, "Загрузка облачных пресетов...");
+        m_accountStack->setCurrentIndex(1);
+        setStatus(m_presetsStatusLabel, "Загрузка облачных пресетов...");
         m_firebase->fetchPresets();
     } else {
-        m_stack->setCurrentIndex(0);
+        m_accountStack->setCurrentIndex(0);
     }
+
+    m_mainTabs->setCurrentIndex(initialTab);
+
+    if (focusSaveField && initialTab == 0) {
+        m_presetNameEdit->setFocus();
+        m_presetNameEdit->selectAll();
+    }
+}
+
+QIcon AccountDialog::createCloudIcon(bool synced) const {
+    const int size = 24;
+    QPixmap pix(size, size);
+    pix.fill(Qt::transparent);
+
+    QPainter p(&pix);
+    p.setRenderHint(QPainter::Antialiasing);
+
+    // Контур облака
+    QPainterPath cloud;
+    cloud.addRoundedRect(QRectF(4, 11, 16, 7), 3.5, 3.5);
+    cloud.addEllipse(QRectF(6, 7, 8, 8));
+    cloud.addEllipse(QRectF(11, 5, 7, 7));
+    cloud = cloud.simplified();
+
+    if (synced) {
+        // Свечение вокруг облака
+        QRadialGradient glow(QPointF(12, 12), 11);
+        glow.setColorAt(0.0, QColor(0, 210, 255, 160));
+        glow.setColorAt(0.65, QColor(0, 170, 255, 70));
+        glow.setColorAt(1.0, QColor(0, 170, 255, 0));
+        p.setPen(Qt::NoPen);
+        p.setBrush(glow);
+        p.drawEllipse(QRectF(1, 1, 22, 22));
+
+        // Яркая заливка облака
+        p.setBrush(QColor(0, 195, 255));
+        p.setPen(QPen(QColor(0, 120, 200), 1.2));
+        p.drawPath(cloud);
+    } else {
+        // Серое облако
+        p.setBrush(QColor(160, 160, 165));
+        p.setPen(QPen(QColor(110, 110, 115), 1.2));
+        p.drawPath(cloud);
+
+        // Перечёркивающая линия
+        p.setPen(QPen(QColor(200, 50, 50), 2.0, Qt::SolidLine, Qt::RoundCap));
+        p.drawLine(QPointF(4, 4), QPointF(20, 20));
+    }
+
+    return QIcon(pix);
 }
 
 void AccountDialog::setupUI() {
     QVBoxLayout* rootLayout = new QVBoxLayout(this);
-    m_stack = new QStackedWidget(this);
-    rootLayout->addWidget(m_stack);
+    m_mainTabs = new QTabWidget(this);
+    rootLayout->addWidget(m_mainTabs);
 
     // =====================================================
-    // Страница 0: Авторизация и регистрация
+    // Вкладка 0: Пресеты (ПК и Облако)
     // =====================================================
-    QWidget* authPage = new QWidget(this);
+    QWidget* presetsTab = new QWidget(this);
+    QVBoxLayout* presetsTabLayout = new QVBoxLayout(presetsTab);
+
+    QGroupBox* saveGroup = new QGroupBox("Сохранить текущий пресет", presetsTab);
+    QHBoxLayout* saveRow = new QHBoxLayout(saveGroup);
+    m_presetNameEdit = new QLineEdit(saveGroup);
+    m_presetNameEdit->setPlaceholderText("Введите название пресета...");
+    m_saveButton = new QPushButton("Сохранить", saveGroup);
+    saveRow->addWidget(m_presetNameEdit);
+    saveRow->addWidget(m_saveButton);
+    presetsTabLayout->addWidget(saveGroup);
+
+    QGroupBox* listGroup = new QGroupBox("Список пресетов (двойной клик — загрузить)", presetsTab);
+    QVBoxLayout* listLayout = new QVBoxLayout(listGroup);
+
+    m_presetsList = new QListWidget(listGroup);
+    m_presetsList->setIconSize(QSize(20, 20));
+    listLayout->addWidget(m_presetsList);
+
+    QHBoxLayout* actionsRow = new QHBoxLayout();
+    m_loadButton = new QPushButton("Загрузить в синт", listGroup);
+    m_deleteButton = new QPushButton("Удалить", listGroup);
+    m_refreshButton = new QPushButton("Обновить", listGroup);
+    actionsRow->addWidget(m_loadButton);
+    actionsRow->addWidget(m_deleteButton);
+    actionsRow->addWidget(m_refreshButton);
+    listLayout->addLayout(actionsRow);
+
+    m_syncButton = new QPushButton("Синхронизировать с облаком", listGroup);
+    listLayout->addWidget(m_syncButton);
+
+    presetsTabLayout->addWidget(listGroup, 1);
+
+    m_presetsStatusLabel = new QLabel("", presetsTab);
+    m_presetsStatusLabel->setWordWrap(true);
+    presetsTabLayout->addWidget(m_presetsStatusLabel);
+
+    connect(m_saveButton, &QPushButton::clicked, this, &AccountDialog::onSavePresetClicked);
+    connect(m_presetNameEdit, &QLineEdit::returnPressed, this, &AccountDialog::onSavePresetClicked);
+    connect(m_loadButton, &QPushButton::clicked, this, &AccountDialog::onLoadPresetClicked);
+    connect(m_presetsList, &QListWidget::itemDoubleClicked, this, &AccountDialog::onLoadPresetClicked);
+    connect(m_deleteButton, &QPushButton::clicked, this, &AccountDialog::onDeletePresetClicked);
+    connect(m_refreshButton, &QPushButton::clicked, this, &AccountDialog::onRefreshPresetsClicked);
+    connect(m_syncButton, &QPushButton::clicked, this, &AccountDialog::onSyncClicked);
+
+    m_mainTabs->addTab(presetsTab, "Пресеты");
+
+    // =====================================================
+    // Вкладка 1: Аккаунт (Вход / Регистрация / Профиль)
+    // =====================================================
+    QWidget* accountTab = new QWidget(this);
+    QVBoxLayout* accountTabLayout = new QVBoxLayout(accountTab);
+    m_accountStack = new QStackedWidget(accountTab);
+    accountTabLayout->addWidget(m_accountStack);
+
+    // --- Страница 0: Вход / Регистрация ---
+    QWidget* authPage = new QWidget(accountTab);
     QVBoxLayout* authLayout = new QVBoxLayout(authPage);
     authLayout->setContentsMargins(0, 0, 0, 0);
 
     m_authTabs = new QTabWidget(authPage);
 
-    // --- Вкладка "Вход" ---
+    // Вход
     QWidget* loginTab = new QWidget(authPage);
     QVBoxLayout* loginLayout = new QVBoxLayout(loginTab);
-
     QFormLayout* loginForm = new QFormLayout();
     m_loginEmailEdit = new QLineEdit(loginTab);
     m_loginEmailEdit->setPlaceholderText("example@mail.com");
     m_loginPassEdit = new QLineEdit(loginTab);
     m_loginPassEdit->setEchoMode(QLineEdit::Password);
     m_loginPassEdit->setPlaceholderText("Введите пароль");
-
     loginForm->addRow("Email:", m_loginEmailEdit);
     loginForm->addRow("Пароль:", m_loginPassEdit);
     loginLayout->addLayout(loginForm);
@@ -82,13 +207,11 @@ void AccountDialog::setupUI() {
     connect(m_loginPassEdit, &QLineEdit::returnPressed, this, &AccountDialog::onLoginClicked);
     loginLayout->addWidget(m_loginButton);
     loginLayout->addStretch();
-
     m_authTabs->addTab(loginTab, "Вход");
 
-    // --- Вкладка "Регистрация" ---
+    // Регистрация
     QWidget* regTab = new QWidget(authPage);
     QVBoxLayout* regLayout = new QVBoxLayout(regTab);
-
     QFormLayout* regForm = new QFormLayout();
     m_regEmailEdit = new QLineEdit(regTab);
     m_regEmailEdit->setPlaceholderText("example@mail.com");
@@ -98,7 +221,6 @@ void AccountDialog::setupUI() {
     m_regConfirmEdit = new QLineEdit(regTab);
     m_regConfirmEdit->setEchoMode(QLineEdit::Password);
     m_regConfirmEdit->setPlaceholderText("Повторите пароль");
-
     regForm->addRow("Email:", m_regEmailEdit);
     regForm->addRow("Пароль:", m_regPassEdit);
     regForm->addRow("Повтор:", m_regConfirmEdit);
@@ -117,7 +239,6 @@ void AccountDialog::setupUI() {
     connect(m_regConfirmEdit, &QLineEdit::returnPressed, this, &AccountDialog::onRegisterClicked);
     regLayout->addWidget(m_registerButton);
     regLayout->addStretch();
-
     m_authTabs->addTab(regTab, "Регистрация");
 
     authLayout->addWidget(m_authTabs);
@@ -125,85 +246,133 @@ void AccountDialog::setupUI() {
     m_authStatusLabel = new QLabel("", authPage);
     m_authStatusLabel->setWordWrap(true);
     authLayout->addWidget(m_authStatusLabel);
+    m_accountStack->addWidget(authPage);
 
-    m_stack->addWidget(authPage);
-
-    // =====================================================
-    // Страница 1: Облачные пресеты и синхронизация
-    // =====================================================
-    QWidget* profilePage = new QWidget(this);
+    // --- Страница 1: Профиль ---
+    QWidget* profilePage = new QWidget(accountTab);
     QVBoxLayout* profileLayout = new QVBoxLayout(profilePage);
     profileLayout->setContentsMargins(0, 0, 0, 0);
 
-    // Группа профиля
     QGroupBox* profileGroup = new QGroupBox("Профиль", profilePage);
-    QHBoxLayout* headerLayout = new QHBoxLayout(profileGroup);
+    QVBoxLayout* profileGroupLayout = new QVBoxLayout(profileGroup);
 
     m_userEmailLabel = new QLabel("", profileGroup);
+    profileGroupLayout->addWidget(m_userEmailLabel);
+
+    QHBoxLayout* profileBtnRow = new QHBoxLayout();
     m_logoutButton = new QPushButton("Выйти", profileGroup);
-    headerLayout->addWidget(m_userEmailLabel);
-    headerLayout->addStretch();
-    headerLayout->addWidget(m_logoutButton);
+    m_deleteAccountButton = new QPushButton("Удалить аккаунт", profileGroup);
+    m_deleteAccountButton->setStyleSheet("color: #b00020;");
+    profileBtnRow->addWidget(m_logoutButton);
+    profileBtnRow->addStretch();
+    profileBtnRow->addWidget(m_deleteAccountButton);
+    profileGroupLayout->addLayout(profileBtnRow);
+
     profileLayout->addWidget(profileGroup);
 
-    // Группа облачных пресетов
-    QGroupBox* presetsGroup = new QGroupBox("Облачные пресеты", profilePage);
-    QVBoxLayout* presetsLayout = new QVBoxLayout(presetsGroup);
-
-    QHBoxLayout* saveRow = new QHBoxLayout();
-    m_newPresetNameEdit = new QLineEdit(presetsGroup);
-    m_newPresetNameEdit->setPlaceholderText("Имя пресета...");
-    m_saveCloudButton = new QPushButton("Сохранить текущий", presetsGroup);
-    saveRow->addWidget(m_newPresetNameEdit);
-    saveRow->addWidget(m_saveCloudButton);
-    presetsLayout->addLayout(saveRow);
-
-    m_presetsList = new QListWidget(presetsGroup);
-    presetsLayout->addWidget(m_presetsList);
-
-    QHBoxLayout* actionsRow = new QHBoxLayout();
-    m_loadCloudButton = new QPushButton("Загрузить в синт", presetsGroup);
-    m_deleteCloudButton = new QPushButton("Удалить", presetsGroup);
-    m_refreshButton = new QPushButton("Обновить", presetsGroup);
-    actionsRow->addWidget(m_loadCloudButton);
-    actionsRow->addWidget(m_deleteCloudButton);
-    actionsRow->addWidget(m_refreshButton);
-    presetsLayout->addLayout(actionsRow);
-
-    m_syncButton = new QPushButton("Синхронизировать с папкой SynthPresets (ПК ↔ Облако)", presetsGroup);
-    presetsLayout->addWidget(m_syncButton);
-
-    profileLayout->addWidget(presetsGroup, 1);
-
-    m_cloudStatusLabel = new QLabel("", profilePage);
-    m_cloudStatusLabel->setWordWrap(true);
-    profileLayout->addWidget(m_cloudStatusLabel);
+    m_profileStatusLabel = new QLabel("", profilePage);
+    m_profileStatusLabel->setWordWrap(true);
+    profileLayout->addWidget(m_profileStatusLabel);
+    profileLayout->addStretch();
 
     connect(m_logoutButton, &QPushButton::clicked, this, &AccountDialog::onLogoutClicked);
-    connect(m_saveCloudButton, &QPushButton::clicked, this, &AccountDialog::onSaveToCloudClicked);
-    connect(m_newPresetNameEdit, &QLineEdit::returnPressed, this, &AccountDialog::onSaveToCloudClicked);
-    connect(m_loadCloudButton, &QPushButton::clicked, this, &AccountDialog::onLoadFromCloudClicked);
-    connect(m_presetsList, &QListWidget::itemDoubleClicked, this, &AccountDialog::onLoadFromCloudClicked);
-    connect(m_deleteCloudButton, &QPushButton::clicked, this, &AccountDialog::onDeleteFromCloudClicked);
-    connect(m_refreshButton, &QPushButton::clicked, this, &AccountDialog::onRefreshPresetsClicked);
-    connect(m_syncButton, &QPushButton::clicked, this, &AccountDialog::onSyncClicked);
+    connect(m_deleteAccountButton, &QPushButton::clicked, this, &AccountDialog::onDeleteAccountClicked);
+    m_accountStack->addWidget(profilePage);
 
-    m_stack->addWidget(profilePage);
+    m_mainTabs->addTab(accountTab, "Аккаунт");
 }
 
 void AccountDialog::setBusy(bool busy) {
     m_loginButton->setEnabled(!busy);
     m_registerButton->setEnabled(!busy);
-    m_saveCloudButton->setEnabled(!busy);
-    m_loadCloudButton->setEnabled(!busy);
-    m_deleteCloudButton->setEnabled(!busy);
+    m_logoutButton->setEnabled(!busy);
+    m_deleteAccountButton->setEnabled(!busy);
+    m_saveButton->setEnabled(!busy);
+    m_loadButton->setEnabled(!busy);
+    m_deleteButton->setEnabled(!busy);
     m_refreshButton->setEnabled(!busy);
-    m_syncButton->setEnabled(!busy);
+    m_syncButton->setEnabled(!busy && m_firebase->isLoggedIn());
 }
 
 void AccountDialog::setStatus(QLabel* label, const QString& text, bool isError) {
     label->setStyleSheet(isError ? "color: #b00020;" : "color: gray; font-style: italic;");
     label->setText(text);
+}
+
+void AccountDialog::updateCloudControlsState() {
+    bool loggedIn = m_firebase->isLoggedIn();
+    m_syncButton->setEnabled(loggedIn);
+    m_syncButton->setToolTip(loggedIn ? "Синхронизировать локальные и облачные пресеты"
+                                      : "Войдите в аккаунт для синхронизации с облаком");
+}
+
+void AccountDialog::loadLocalPresets() {
+    m_localPresets.clear();
+    QDir dir(m_localPresetsDir);
+    if (!dir.exists()) {
+        dir.mkpath(".");
+        return;
+    }
+
+    QStringList files = dir.entryList({"*.synth"}, QDir::Files);
+    for (const QString& fileName : files) {
+        QFile file(dir.filePath(fileName));
+        if (file.open(QIODevice::ReadOnly)) {
+            QByteArray raw = file.readAll();
+            file.close();
+            if (!raw.isEmpty()) {
+                QString baseName = QFileInfo(fileName).completeBaseName();
+                m_localPresets.insert(baseName, raw);
+            }
+        }
+    }
+}
+
+void AccountDialog::rebuildPresetsList() {
+    m_presetsList->clear();
+
+    QSet<QString> allNames;
+    for (auto it = m_localPresets.begin(); it != m_localPresets.end(); ++it) {
+        allNames.insert(it.key());
+    }
+    for (auto it = m_cloudPresets.begin(); it != m_cloudPresets.end(); ++it) {
+        allNames.insert(it.key());
+    }
+
+    QStringList sortedNames = allNames.values();
+    sortedNames.sort(Qt::CaseInsensitive);
+
+    bool cloudConnected = m_firebase->isLoggedIn();
+
+    for (const QString& name : sortedNames) {
+        bool inLocal = m_localPresets.contains(name);
+        bool inCloud = cloudConnected && m_cloudPresets.contains(name);
+
+        QIcon icon = inCloud ? m_cloudSyncedIcon : m_cloudOfflineIcon;
+        QListWidgetItem* item = new QListWidgetItem(icon, name, m_presetsList);
+        item->setData(Qt::UserRole, name);
+
+        if (inLocal && inCloud) {
+            item->setToolTip("Синхронизировано (ПК и Облако)");
+        } else if (inCloud) {
+            item->setToolTip("В облаке (нажмите «Синхронизировать», чтобы скачать на ПК)");
+        } else if (cloudConnected) {
+            item->setToolTip("Только на ПК (не синхронизировано с облаком)");
+        } else {
+            item->setToolTip("Только на ПК (облако не подключено)");
+        }
+    }
+
+    setStatus(m_presetsStatusLabel, QString("Найдено пресетов: %1").arg(sortedNames.size()));
+}
+
+void AccountDialog::notifyLocalPresetSaved(const QString& presetName) {
+    loadLocalPresets();
+    rebuildPresetsList();
+    if (!m_firebase->isLoggedIn()) {
+        setBusy(false);
+        setStatus(m_presetsStatusLabel, "Сохранено локально: " + presetName);
+    }
 }
 
 void AccountDialog::onLoginClicked() {
@@ -245,76 +414,150 @@ void AccountDialog::onLogoutClicked() {
     m_firebase->signOut();
 }
 
+void AccountDialog::onDeleteAccountClicked() {
+    auto reply = QMessageBox::warning(
+        this,
+        "Удаление аккаунта",
+        "Вы уверены, что хотите навсегда удалить аккаунт и все облачные пресеты?\n"
+        "Локальные пресеты на ПК останутся нетронутыми.",
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::No
+        );
+
+    if (reply != QMessageBox::Yes) {
+        return;
+    }
+
+    setBusy(true);
+    setStatus(m_profileStatusLabel, "Удаление аккаунта...");
+    m_firebase->deleteAccount();
+}
+
 void AccountDialog::onAuthSuccess(const QString& email) {
     QSettings settings("PrimalSynth", "SynthDemo");
     settings.setValue("account/lastEmail", email);
 
     setBusy(false);
     m_authStatusLabel->clear();
+    m_profileStatusLabel->clear();
     m_loginPassEdit->clear();
     m_regPassEdit->clear();
     m_regConfirmEdit->clear();
 
     m_userEmailLabel->setText("Пользователь: " + email);
-    m_stack->setCurrentIndex(1);
-    setStatus(m_cloudStatusLabel, "Вход выполнен. Загрузка пресетов...");
+    m_accountStack->setCurrentIndex(1);
+    updateCloudControlsState();
+
+    m_mainTabs->setCurrentIndex(0);
+    setStatus(m_presetsStatusLabel, "Вход выполнен. Загрузка облачных пресетов...");
     m_firebase->fetchPresets();
 }
 
 void AccountDialog::onAuthError(const QString& errorMessage) {
     setBusy(false);
-    setStatus(m_authStatusLabel, errorMessage, true);
+    if (m_accountStack->currentIndex() == 1) {
+        setStatus(m_profileStatusLabel, errorMessage, true);
+    } else {
+        setStatus(m_authStatusLabel, errorMessage, true);
+    }
 }
 
 void AccountDialog::onSignedOut() {
-    m_cachedPresets.clear();
-    m_presetsList->clear();
-    m_stack->setCurrentIndex(0);
-    setStatus(m_authStatusLabel, "Вы вышли из аккаунта.");
+    setBusy(false);
+    m_cloudPresets.clear();
+    m_accountStack->setCurrentIndex(0);
+    updateCloudControlsState();
+    rebuildPresetsList();
+    if (m_authStatusLabel->text().isEmpty()) {
+        setStatus(m_authStatusLabel, "Вы вышли из аккаунта.");
+    }
+}
+
+void AccountDialog::onAccountDeleted() {
+    QSettings settings("PrimalSynth", "SynthDemo");
+    settings.remove("account/lastEmail");
+    m_loginEmailEdit->clear();
+    setStatus(m_authStatusLabel, "Аккаунт успешно удалён.");
 }
 
 void AccountDialog::onRefreshPresetsClicked() {
-    setBusy(true);
-    setStatus(m_cloudStatusLabel, "Обновление списка...");
-    m_firebase->fetchPresets();
+    loadLocalPresets();
+    if (m_firebase->isLoggedIn()) {
+        setBusy(true);
+        setStatus(m_presetsStatusLabel, "Обновление списка...");
+        m_firebase->fetchPresets();
+    } else {
+        rebuildPresetsList();
+    }
 }
 
-void AccountDialog::onSaveToCloudClicked() {
-    QString name = m_newPresetNameEdit->text().trimmed();
+void AccountDialog::onSavePresetClicked() {
+    QString name = m_presetNameEdit->text().trimmed();
     if (name.isEmpty()) {
-        setStatus(m_cloudStatusLabel, "Введите имя пресета.", true);
+        setStatus(m_presetsStatusLabel, "Введите название пресета.", true);
         return;
     }
-    setBusy(true);
-    setStatus(m_cloudStatusLabel, "Сохранение в облако...");
+    if (m_firebase->isLoggedIn()) {
+        setBusy(true);
+        setStatus(m_presetsStatusLabel, "Сохранение локально и в облако...");
+    } else {
+        setStatus(m_presetsStatusLabel, "Сохранение...");
+    }
     emit requestSaveCurrentPreset(name);
 }
 
-void AccountDialog::onLoadFromCloudClicked() {
+void AccountDialog::onLoadPresetClicked() {
     QListWidgetItem* item = m_presetsList->currentItem();
     if (!item) {
-        setStatus(m_cloudStatusLabel, "Выберите пресет из списка.", true);
+        setStatus(m_presetsStatusLabel, "Выберите пресет из списка.", true);
         return;
     }
-    QString name = item->text();
-    if (m_cachedPresets.contains(name)) {
-        emit requestLoadPresetData(m_cachedPresets.value(name));
-        setStatus(m_cloudStatusLabel, "Пресет применён: " + name);
+    QString name = item->data(Qt::UserRole).toString();
+    QByteArray rawData;
+    if (m_localPresets.contains(name)) {
+        rawData = m_localPresets.value(name);
+    } else if (m_cloudPresets.contains(name)) {
+        rawData = m_cloudPresets.value(name);
+    }
+
+    if (!rawData.isEmpty()) {
+        m_presetNameEdit->setText(name);
+        emit requestLoadPresetData(name, rawData);
+        setStatus(m_presetsStatusLabel, "Пресет загружен: " + name);
     }
 }
 
-void AccountDialog::onDeleteFromCloudClicked() {
+void AccountDialog::onDeletePresetClicked() {
     QListWidgetItem* item = m_presetsList->currentItem();
     if (!item) {
-        setStatus(m_cloudStatusLabel, "Выберите пресет для удаления.", true);
+        setStatus(m_presetsStatusLabel, "Выберите пресет для удаления.", true);
         return;
     }
-    setBusy(true);
-    setStatus(m_cloudStatusLabel, "Удаление...");
-    m_firebase->deletePreset(item->text());
+    QString name = item->data(Qt::UserRole).toString();
+
+    QDir dir(m_localPresetsDir);
+    QString localPath = dir.filePath(name + ".synth");
+    if (QFile::exists(localPath)) {
+        QFile::remove(localPath);
+    }
+    loadLocalPresets();
+
+    if (m_firebase->isLoggedIn() && m_cloudPresets.contains(name)) {
+        setBusy(true);
+        setStatus(m_presetsStatusLabel, "Удаление...");
+        m_firebase->deletePreset(name);
+    } else {
+        rebuildPresetsList();
+        setStatus(m_presetsStatusLabel, "Удалено: " + name);
+    }
 }
 
 void AccountDialog::onSyncClicked() {
+    if (!m_firebase->isLoggedIn()) {
+        setStatus(m_presetsStatusLabel, "Войдите в аккаунт во вкладке «Аккаунт».", true);
+        return;
+    }
+
     QDir dir(m_localPresetsDir);
     if (!dir.exists()) {
         dir.mkpath(".");
@@ -323,8 +566,7 @@ void AccountDialog::onSyncClicked() {
     int downloaded = 0;
     int uploaded = 0;
 
-    // 1. Скачиваем из облака те пресеты, которых нет локально
-    for (auto it = m_cachedPresets.begin(); it != m_cachedPresets.end(); ++it) {
+    for (auto it = m_cloudPresets.begin(); it != m_cloudPresets.end(); ++it) {
         QString filePath = dir.filePath(it.key() + ".synth");
         if (!QFile::exists(filePath)) {
             QFile file(filePath);
@@ -336,72 +578,60 @@ void AccountDialog::onSyncClicked() {
         }
     }
 
-    // 2. Отправляем в облако локальные .synth файлы, которых ещё нет в облаке
-    QStringList localFiles = dir.entryList({"*.synth"}, QDir::Files);
+    loadLocalPresets();
     m_pendingSyncUploads = 0;
 
-    for (const QString& fileName : localFiles) {
-        QString baseName = QFileInfo(fileName).completeBaseName();
-        if (!m_cachedPresets.contains(baseName)) {
-            QFile file(dir.filePath(fileName));
-            if (file.open(QIODevice::ReadOnly)) {
-                QByteArray raw = file.readAll();
-                file.close();
-                if (!raw.isEmpty()) {
-                    m_pendingSyncUploads++;
-                    uploaded++;
-                    m_firebase->savePreset(baseName, raw);
-                }
-            }
+    for (auto it = m_localPresets.begin(); it != m_localPresets.end(); ++it) {
+        if (!m_cloudPresets.contains(it.key())) {
+            m_pendingSyncUploads++;
+            uploaded++;
+            m_firebase->savePreset(it.key(), it.value());
         }
     }
 
     if (m_pendingSyncUploads > 0) {
         setBusy(true);
-        setStatus(m_cloudStatusLabel,
+        setStatus(m_presetsStatusLabel,
                   QString("Синхронизация: скачано %1, отправляется %2...").arg(downloaded).arg(uploaded));
     } else if (downloaded > 0) {
-        setStatus(m_cloudStatusLabel,
-                  QString("Синхронизация завершена: скачано %1 пресет(ов) в SynthPresets.").arg(downloaded));
+        rebuildPresetsList();
+        setStatus(m_presetsStatusLabel,
+                  QString("Синхронизация завершена: скачано %1 пресет(ов).").arg(downloaded));
     } else {
-        setStatus(m_cloudStatusLabel, "Всё уже синхронизировано.");
+        setStatus(m_presetsStatusLabel, "Всё уже синхронизировано.");
     }
 }
 
 void AccountDialog::onPresetsLoaded(const QMap<QString, QByteArray>& presets) {
     setBusy(false);
-    m_cachedPresets = presets;
-    m_presetsList->clear();
-    for (auto it = presets.begin(); it != presets.end(); ++it) {
-        m_presetsList->addItem(it.key());
-    }
-    setStatus(m_cloudStatusLabel, QString("Пресеты в облаке: %1").arg(presets.size()));
+    m_cloudPresets = presets;
+    loadLocalPresets();
+    rebuildPresetsList();
 }
 
 void AccountDialog::onPresetSaved(const QString& presetName) {
     if (m_pendingSyncUploads > 0) {
         m_pendingSyncUploads--;
         if (m_pendingSyncUploads == 0) {
-            setStatus(m_cloudStatusLabel, "Синхронизация завершена!");
+            setStatus(m_presetsStatusLabel, "Синхронизация завершена!");
             m_firebase->fetchPresets();
         }
         return;
     }
 
     setBusy(false);
-    m_newPresetNameEdit->clear();
-    setStatus(m_cloudStatusLabel, "Сохранено в облако: " + presetName);
+    setStatus(m_presetsStatusLabel, "Сохранено в облако: " + presetName);
     m_firebase->fetchPresets();
 }
 
 void AccountDialog::onPresetDeleted(const QString& presetName) {
     setBusy(false);
-    setStatus(m_cloudStatusLabel, "Удалено: " + presetName);
+    setStatus(m_presetsStatusLabel, "Удалено: " + presetName);
     m_firebase->fetchPresets();
 }
 
 void AccountDialog::onCloudError(const QString& errorMessage) {
     m_pendingSyncUploads = 0;
     setBusy(false);
-    setStatus(m_cloudStatusLabel, "Ошибка облака: " + errorMessage, true);
+    setStatus(m_presetsStatusLabel, "Ошибка облака: " + errorMessage, true);
 }

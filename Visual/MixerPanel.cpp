@@ -7,6 +7,7 @@
 #include <QBuffer>
 #include <QApplication>
 #include <QDir>
+#include <QFile>
 
 MixerPanel::MixerPanel(SynthEngine* synthEngine, QWidget* parent)
     : QWidget(parent), synth(synthEngine), tuningFrequency(440.0), octaveShift(0) {
@@ -46,12 +47,12 @@ void MixerPanel::setupUI() {
     synthLayout->addWidget(volumeLabel);
 
     savePresetButton = new QPushButton("Save Preset", this);
-    savePresetButton->setToolTip("Save current synth settings as preset");
+    savePresetButton->setToolTip("Сохранить пресет");
     connect(savePresetButton, &QPushButton::clicked, this, &MixerPanel::onSavePresetClicked);
     synthLayout->addWidget(savePresetButton);
 
     loadPresetButton = new QPushButton("Load Preset", this);
-    loadPresetButton->setToolTip("Load synth settings from preset");
+    loadPresetButton->setToolTip("Открыть пресет");
     connect(loadPresetButton, &QPushButton::clicked, this, &MixerPanel::onLoadPresetClicked);
     synthLayout->addWidget(loadPresetButton);
 
@@ -224,37 +225,11 @@ void MixerPanel::setTuningFrequency(double frequency) {
 }
 
 void MixerPanel::onSavePresetClicked() {
-    ensurePresetsDirectoryExists();
-
-    QString fileName = QFileDialog::getSaveFileName(this,
-                                                    "Save Synth Preset",
-                                                    getPresetsDirectory() + "/synth_preset.synth",
-                                                    "Synth Presets (*.synth)");
-
-    if (!fileName.isEmpty()) {
-        if (!fileName.endsWith(".synth", Qt::CaseInsensitive)) {
-            fileName += ".synth";
-        }
-        if (!saveSynthPreset(fileName)) {
-            QMessageBox::warning(this, "Error", "Failed to save synth preset.");
-        }
-    }
+    emit requestSavePreset();
 }
 
 void MixerPanel::onLoadPresetClicked() {
-    ensurePresetsDirectoryExists();
-
-    QString fileName = QFileDialog::getOpenFileName(this,
-                                                    "Load Synth Preset",
-                                                    getPresetsDirectory(),
-                                                    "Synth Presets (*.synth)");
-
-    if (!fileName.isEmpty()) {
-        if (!loadSynthPreset(fileName)) {
-            QMessageBox::warning(this, "Error",
-                                 "Failed to load synth preset. File may be corrupted or incompatible.");
-        }
-    }
+    emit requestLoadPreset();
 }
 
 QString MixerPanel::getPresetsDirectory() const {
@@ -266,6 +241,21 @@ void MixerPanel::ensurePresetsDirectoryExists() const {
     if (!presetsDir.exists()) {
         presetsDir.mkpath(".");
     }
+}
+
+bool MixerPanel::savePresetByName(const QString& presetName) {
+    ensurePresetsDirectoryExists();
+    QString safeName = presetName.trimmed();
+    if (safeName.isEmpty()) return false;
+
+    QString filePath = QDir(getPresetsDirectory()).filePath(safeName + ".synth");
+    QFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) {
+        return false;
+    }
+    file.write(serializePreset());
+    file.close();
+    return true;
 }
 
 QByteArray MixerPanel::serializePreset() const {
@@ -390,26 +380,6 @@ bool MixerPanel::deserializePreset(const QByteArray& data) {
     onLFODepthChanged(depthSliderValue);
 
     return true;
-}
-
-bool MixerPanel::saveSynthPreset(const QString& filename) {
-    QFile file(filename);
-    if (!file.open(QIODevice::WriteOnly)) {
-        return false;
-    }
-    file.write(serializePreset());
-    file.close();
-    return true;
-}
-
-bool MixerPanel::loadSynthPreset(const QString& filename) {
-    QFile file(filename);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return false;
-    }
-    QByteArray data = file.readAll();
-    file.close();
-    return deserializePreset(data);
 }
 
 void MixerPanel::onWaveformChanged(int index) {
