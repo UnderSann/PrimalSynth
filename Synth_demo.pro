@@ -7,7 +7,6 @@ CONFIG -= app_bundle
 SOURCES += \
     ADSREnvelope.cpp \
     Cloud/AccountDialog.cpp \
-    Cloud/FirebaseConfig.cpp \
     Cloud/FirebaseManager.cpp \
     Visual/ADSRArea.cpp \
     Visual/MidiArea.cpp \
@@ -29,6 +28,7 @@ HEADERS += \
     ADSREnvelope.h \
     Cloud/AccountDialog.h \
     Cloud/FirebaseConfig.h \
+    Cloud/FirebaseConfig.р \
     Cloud/FirebaseManager.h \
     MainWindow.h \
     SynthEngine.h \
