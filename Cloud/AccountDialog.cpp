@@ -13,6 +13,7 @@
 #include <QFileInfo>
 #include <QSettings>
 #include <QSet>
+#include <QApplication>
 
 AccountDialog::AccountDialog(FirebaseManager* firebase,
                              const QString& localPresetsDir,
@@ -26,6 +27,7 @@ AccountDialog::AccountDialog(FirebaseManager* firebase,
 {
     setWindowTitle("Пресеты и аккаунт");
     setMinimumSize(460, 440);
+    setModal(false);
 
     m_cloudSyncedIcon = createCloudIcon(true);
     m_cloudOfflineIcon = createCloudIcon(false);
@@ -34,10 +36,6 @@ AccountDialog::AccountDialog(FirebaseManager* firebase,
 
     QSettings settings("PrimalSynth", "SynthDemo");
     m_loginEmailEdit->setText(settings.value("account/lastEmail").toString());
-
-    if (!currentPresetName.isEmpty()) {
-        m_presetNameEdit->setText(currentPresetName);
-    }
 
     connect(m_firebase, &FirebaseManager::authSuccess, this, &AccountDialog::onAuthSuccess);
     connect(m_firebase, &FirebaseManager::authError, this, &AccountDialog::onAuthError);
@@ -48,6 +46,14 @@ AccountDialog::AccountDialog(FirebaseManager* firebase,
     connect(m_firebase, &FirebaseManager::presetSaved, this, &AccountDialog::onPresetSaved);
     connect(m_firebase, &FirebaseManager::presetDeleted, this, &AccountDialog::onPresetDeleted);
     connect(m_firebase, &FirebaseManager::cloudError, this, &AccountDialog::onCloudError);
+
+    openMode(currentPresetName, initialTab, focusSaveField);
+}
+
+void AccountDialog::openMode(const QString& currentPresetName, int initialTab, bool focusSaveField) {
+    if (!currentPresetName.isEmpty()) {
+        m_presetNameEdit->setText(currentPresetName);
+    }
 
     loadLocalPresets();
     rebuildPresetsList();
@@ -67,7 +73,58 @@ AccountDialog::AccountDialog(FirebaseManager* firebase,
     if (focusSaveField && initialTab == 0) {
         m_presetNameEdit->setFocus();
         m_presetNameEdit->selectAll();
+    } else {
+        m_presetsList->setFocus();
     }
+}
+
+bool AccountDialog::eventFilter(QObject* obj, QEvent* event) {
+    if (obj == m_presetsList && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+        QKeyEvent* keyEvent = static_cast<QKeyEvent*>(event);
+        int key = keyEvent->key();
+
+        // Навигация по списку остаётся у QListWidget
+        if (key == Qt::Key_Up || key == Qt::Key_Down ||
+            key == Qt::Key_Return || key == Qt::Key_Enter ||
+            key == Qt::Key_Escape || key == Qt::Key_Delete) {
+            return QDialog::eventFilter(obj, event);
+        }
+
+        // Остальные клавиши пробрасываем в синтезатор
+        if (!keyEvent->isAutoRepeat()) {
+            if (event->type() == QEvent::KeyPress) {
+                emit forwardKeyPress(keyEvent->nativeScanCode());
+            } else {
+                emit forwardKeyRelease(keyEvent->nativeScanCode());
+            }
+        }
+        return true;
+    }
+    return QDialog::eventFilter(obj, event);
+}
+
+void AccountDialog::keyPressEvent(QKeyEvent* event) {
+    if (qobject_cast<QLineEdit*>(QApplication::focusWidget()) || event->key() == Qt::Key_Escape) {
+        QDialog::keyPressEvent(event);
+        return;
+    }
+
+    if (!event->isAutoRepeat()) {
+        emit forwardKeyPress(event->nativeScanCode());
+    }
+    event->accept();
+}
+
+void AccountDialog::keyReleaseEvent(QKeyEvent* event) {
+    if (qobject_cast<QLineEdit*>(QApplication::focusWidget()) || event->key() == Qt::Key_Escape) {
+        QDialog::keyReleaseEvent(event);
+        return;
+    }
+
+    if (!event->isAutoRepeat()) {
+        emit forwardKeyRelease(event->nativeScanCode());
+    }
+    event->accept();
 }
 
 QIcon AccountDialog::createCloudIcon(bool synced) const {
@@ -78,7 +135,6 @@ QIcon AccountDialog::createCloudIcon(bool synced) const {
     QPainter p(&pix);
     p.setRenderHint(QPainter::Antialiasing);
 
-    // Контур облака
     QPainterPath cloud;
     cloud.addRoundedRect(QRectF(4, 11, 16, 7), 3.5, 3.5);
     cloud.addEllipse(QRectF(6, 7, 8, 8));
@@ -86,7 +142,6 @@ QIcon AccountDialog::createCloudIcon(bool synced) const {
     cloud = cloud.simplified();
 
     if (synced) {
-        // Свечение вокруг облака
         QRadialGradient glow(QPointF(12, 12), 11);
         glow.setColorAt(0.0, QColor(0, 210, 255, 160));
         glow.setColorAt(0.65, QColor(0, 170, 255, 70));
@@ -95,17 +150,14 @@ QIcon AccountDialog::createCloudIcon(bool synced) const {
         p.setBrush(glow);
         p.drawEllipse(QRectF(1, 1, 22, 22));
 
-        // Яркая заливка облака
         p.setBrush(QColor(0, 195, 255));
         p.setPen(QPen(QColor(0, 120, 200), 1.2));
         p.drawPath(cloud);
     } else {
-        // Серое облако
         p.setBrush(QColor(160, 160, 165));
         p.setPen(QPen(QColor(110, 110, 115), 1.2));
         p.drawPath(cloud);
 
-        // Перечёркивающая линия
         p.setPen(QPen(QColor(200, 50, 50), 2.0, Qt::SolidLine, Qt::RoundCap));
         p.drawLine(QPointF(4, 4), QPointF(20, 20));
     }
@@ -138,6 +190,7 @@ void AccountDialog::setupUI() {
 
     m_presetsList = new QListWidget(listGroup);
     m_presetsList->setIconSize(QSize(20, 20));
+    m_presetsList->installEventFilter(this);
     listLayout->addWidget(m_presetsList);
 
     QHBoxLayout* actionsRow = new QHBoxLayout();
@@ -504,6 +557,7 @@ void AccountDialog::onSavePresetClicked() {
         setStatus(m_presetsStatusLabel, "Сохранение...");
     }
     emit requestSaveCurrentPreset(name);
+    m_presetsList->setFocus();
 }
 
 void AccountDialog::onLoadPresetClicked() {
@@ -524,6 +578,7 @@ void AccountDialog::onLoadPresetClicked() {
         m_presetNameEdit->setText(name);
         emit requestLoadPresetData(name, rawData);
         setStatus(m_presetsStatusLabel, "Пресет загружен: " + name);
+        m_presetsList->setFocus();
     }
 }
 
@@ -620,7 +675,7 @@ void AccountDialog::onPresetSaved(const QString& presetName) {
     }
 
     setBusy(false);
-    setStatus(m_presetsStatusLabel, "Сохранено в облако: " + presetName);
+    setStatus(m_presetsStatusLabel, "Сохранено (ПК + Облако): " + presetName);
     m_firebase->fetchPresets();
 }
 

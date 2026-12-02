@@ -12,6 +12,8 @@
 #include <QIcon>
 #include <QMap>
 #include <QByteArray>
+#include <QKeyEvent>
+#include <QEvent>
 #include "FirebaseManager.h"
 
 class AccountDialog : public QDialog {
@@ -25,11 +27,19 @@ public:
                            bool focusSaveField = false,
                            QWidget* parent = nullptr);
 
+    void openMode(const QString& currentPresetName, int initialTab, bool focusSaveField);
     void notifyLocalPresetSaved(const QString& presetName);
 
 signals:
     void requestSaveCurrentPreset(const QString& presetName);
     void requestLoadPresetData(const QString& presetName, const QByteArray& rawData);
+    void forwardKeyPress(int scancode);
+    void forwardKeyRelease(int scancode);
+
+protected:
+    bool eventFilter(QObject* obj, QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    void keyReleaseEvent(QKeyEvent* event) override;
 
 private slots:
     void onLoginClicked();

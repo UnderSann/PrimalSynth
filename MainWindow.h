@@ -5,6 +5,7 @@
 #include <QScrollArea>
 #include <QPushButton>
 #include <QLabel>
+#include <QPointer>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include "SynthEngine.h"
@@ -13,6 +14,8 @@
 #include "MidiManager.h"
 #include "MidiArea.h"
 #include "FirebaseManager.h"
+
+class AccountDialog;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -50,6 +53,7 @@ private:
     QString currentPresetName;
     QLabel* currentPresetLabel;
     FirebaseManager* firebaseManager;
+    QPointer<AccountDialog> accountDialog;
     QPushButton* accountButton;
     QScrollArea* mixerScrollArea;
     MixerPanel* mixerPanel;

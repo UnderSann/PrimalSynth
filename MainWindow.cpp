@@ -17,6 +17,7 @@ MainWindow::MainWindow(QWidget *parent)
     currentPresetName(""),
     currentPresetLabel(nullptr),
     firebaseManager(nullptr),
+    accountDialog(nullptr),
     accountButton(nullptr),
     mixerScrollArea(nullptr),
     mixerPanel(nullptr),
@@ -168,37 +169,52 @@ void MainWindow::setCurrentPresetName(const QString& name) {
 }
 
 void MainWindow::openPresetAccountDialog(int initialTab, bool focusSaveField) {
-    AccountDialog dialog(firebaseManager,
-                         mixerPanel->getPresetsDirectory(),
-                         currentPresetName,
-                         initialTab,
-                         focusSaveField,
-                         this);
+    if (!accountDialog) {
+        accountDialog = new AccountDialog(firebaseManager,
+                                          mixerPanel->getPresetsDirectory(),
+                                          currentPresetName,
+                                          initialTab,
+                                          focusSaveField,
+                                          this);
+        accountDialog->setAttribute(Qt::WA_DeleteOnClose);
 
-    connect(&dialog, &AccountDialog::requestSaveCurrentPreset, this, [this, &dialog](const QString& presetName) {
-        if (!mixerPanel->savePresetByName(presetName)) {
-            QMessageBox::warning(this, "Ошибка", "Не удалось сохранить пресет локально.");
-            return;
-        }
-        setCurrentPresetName(presetName);
-        dialog.notifyLocalPresetSaved(presetName);
-
-        if (firebaseManager->isLoggedIn()) {
-            QByteArray presetData = mixerPanel->serializePreset();
-            firebaseManager->savePreset(presetName, presetData);
-        }
-    });
-
-    connect(&dialog, &AccountDialog::requestLoadPresetData, this, [this](const QString& presetName, const QByteArray& rawData) {
-        if (mixerPanel->deserializePreset(rawData)) {
+        connect(accountDialog, &AccountDialog::requestSaveCurrentPreset, this, [this](const QString& presetName) {
+            if (!mixerPanel->savePresetByName(presetName)) {
+                QMessageBox::warning(this, "Ошибка", "Не удалось сохранить пресет локально.");
+                return;
+            }
             setCurrentPresetName(presetName);
-        } else {
-            QMessageBox::warning(this, "Ошибка", "Не удалось загрузить пресет.");
-        }
-    });
+            if (accountDialog) {
+                accountDialog->notifyLocalPresetSaved(presetName);
+            }
 
-    dialog.exec();
-    pianoKeyboard->setKeyboardFocus();
+            if (firebaseManager->isLoggedIn()) {
+                QByteArray presetData = mixerPanel->serializePreset();
+                firebaseManager->savePreset(presetName, presetData);
+            }
+        });
+
+        connect(accountDialog, &AccountDialog::requestLoadPresetData, this, [this](const QString& presetName, const QByteArray& rawData) {
+            if (mixerPanel->deserializePreset(rawData)) {
+                setCurrentPresetName(presetName);
+            } else {
+                QMessageBox::warning(this, "Ошибка", "Не удалось загрузить пресет.");
+            }
+        });
+
+        connect(accountDialog, &AccountDialog::forwardKeyPress, this, [this](int scancode) {
+            pianoKeyboard->handleKeyPress(scancode);
+        });
+        connect(accountDialog, &AccountDialog::forwardKeyRelease, this, [this](int scancode) {
+            pianoKeyboard->handleKeyRelease(scancode);
+        });
+    } else {
+        accountDialog->openMode(currentPresetName, initialTab, focusSaveField);
+    }
+
+    accountDialog->show();
+    accountDialog->raise();
+    accountDialog->activateWindow();
 }
 
 void MainWindow::onAccountClicked() {
