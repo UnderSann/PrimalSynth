@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "AccountDialog.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QMessageBox>
@@ -13,6 +14,7 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent),
     activeKeysCount(0),
     synth(),
+    firebaseManager(nullptr),
     accountButton(nullptr),
     mixerScrollArea(nullptr),
     mixerPanel(nullptr),
@@ -36,6 +38,15 @@ void MainWindow::setupUI() {
     QVBoxLayout* mainLayout = new QVBoxLayout(centralWidget);
     mainLayout->setContentsMargins(8, 8, 8, 8);
     mainLayout->setSpacing(6);
+
+    // Менеджер облака Firebase
+    firebaseManager = new FirebaseManager(this);
+    connect(firebaseManager, &FirebaseManager::authSuccess, this, [this](const QString& email) {
+        accountButton->setText("Аккаунт: " + email);
+    });
+    connect(firebaseManager, &FirebaseManager::signedOut, this, [this]() {
+        accountButton->setText("Аккаунт");
+    });
 
     // 1. Верхняя панель с кнопкой Аккаунт справа сверху
     QHBoxLayout* topBarLayout = new QHBoxLayout();
@@ -132,6 +143,24 @@ void MainWindow::setupUI() {
     });
 }
 
+void MainWindow::onAccountClicked() {
+    AccountDialog dialog(firebaseManager, mixerPanel->getPresetsDirectory(), this);
+
+    connect(&dialog, &AccountDialog::requestSaveCurrentPreset, this, [this](const QString& presetName) {
+        QByteArray presetData = mixerPanel->serializePreset();
+        firebaseManager->savePreset(presetName, presetData);
+    });
+
+    connect(&dialog, &AccountDialog::requestLoadPresetData, this, [this](const QByteArray& rawData) {
+        if (!mixerPanel->deserializePreset(rawData)) {
+            QMessageBox::warning(this, "Ошибка", "Не удалось применить пресет из облака.");
+        }
+    });
+
+    dialog.exec();
+    pianoKeyboard->setKeyboardFocus();
+}
+
 void MainWindow::onMidiConnected(const QString& portName) {
     qDebug() << "MIDI connected:" << portName;
 }
@@ -155,10 +184,6 @@ void MainWindow::centerKeyboardInScroll(QScrollArea* scrollArea) {
                                                   horizontalScrollBar->maximum()));
 
             horizontalScrollBar->setValue(scrollPosition);
-
-            qDebug() << "Keyboard centered for octave shift" << currentOctaveShift
-                     << "Center position:" << centerPosition
-                     << "Scroll position:" << scrollPosition;
         }
     });
 }
@@ -169,11 +194,6 @@ void MainWindow::onOctaveShiftChanged(int shift) {
     QTimer::singleShot(100, this, [this]() {
         centerKeyboardInScroll(pianoScrollArea);
     });
-}
-
-void MainWindow::onAccountClicked() {
-    QMessageBox::information(this, "Аккаунт", "Окно управления аккаунтом");
-    pianoKeyboard->setKeyboardFocus();
 }
 
 void MainWindow::showEvent(QShowEvent *event) {
@@ -209,7 +229,6 @@ void MainWindow::onNotePlayed(const QString& noteName, double frequency) {
 void MainWindow::onNoteStopped(const QString& noteName) {
     (void)noteName;
     activeKeysCount = (activeKeysCount > 0) ? activeKeysCount - 1 : 0;
-    qDebug() << "Note stopped -" << activeKeysCount << "keys active";
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *event) {
