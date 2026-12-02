@@ -4,6 +4,7 @@
 #include <QMessageBox>
 #include <QRegularExpressionValidator>
 #include <QDataStream>
+#include <QBuffer>
 #include <QApplication>
 #include <QDir>
 
@@ -16,7 +17,7 @@ void MixerPanel::setupUI() {
     setMinimumWidth(680);
 
     QVBoxLayout* mainLayout = new QVBoxLayout(this);
-    mainLayout->setContentsMargins(4, 4, 12, 4); // Справа запас под скроллбар
+    mainLayout->setContentsMargins(4, 4, 12, 4);
     mainLayout->setSpacing(8);
 
     // 1. Synth Controls
@@ -165,10 +166,8 @@ void MixerPanel::setupUI() {
     lfoLayout->addStretch();
     mainLayout->addWidget(lfoGroup);
 
-    // Пружина снизу, чтобы боксы не растягивались на высоком экране
     mainLayout->addStretch();
 
-    // Начальные настройки
     synth->setVolume(0.5);
     synth->setWaveType(WaveType::Sine);
     emit tuningChanged(tuningFrequency);
@@ -181,24 +180,13 @@ void MixerPanel::setupUI() {
 
 void MixerPanel::onLFORateChanged(int value) {
     double normalized = value / 1000.0;
-    double rate;
-
-    if (value == 0) {
-        rate = 0.001;
-    } else {
-        rate = 0.001 * std::pow(20000.0, normalized);
-    }
-
+    double rate = (value == 0) ? 0.001 : 0.001 * std::pow(20000.0, normalized);
     rate = std::clamp(rate, 0.001, 20.0);
 
-    QString rateText = QString("%1 Hz").arg(rate, 0, 'f', 3);
-
-    lfoRateLabel->setText(rateText);
+    lfoRateLabel->setText(QString("%1 Hz").arg(rate, 0, 'f', 3));
     synth->setLFORate(rate);
     emit lfoRateChanged(rate);
     emit requestKeyboardFocus();
-
-    qDebug() << "LFO Rate:" << rate << "Hz (slider value:" << value << ")";
 }
 
 void MixerPanel::onLFODepthChanged(int value) {
@@ -207,46 +195,32 @@ void MixerPanel::onLFODepthChanged(int value) {
     synth->setLFODepth(depth);
     emit lfoDepthChanged(depth);
     emit requestKeyboardFocus();
-
-    qDebug() << "LFO Depth:" << (depth * 100) << "%";
 }
 
 void MixerPanel::onTuningSliderChanged(int value) {
-    double frequency = value / 10.0;
-    setTuningFrequency(frequency);
+    setTuningFrequency(value / 10.0);
 }
 
 void MixerPanel::onTuningEditChanged() {
-    QString text = tuningEdit->text();
-    text = text.replace(',', '.');
-
+    QString text = tuningEdit->text().replace(',', '.');
     bool ok;
     double frequency = text.toDouble(&ok);
-
-    if (!ok) {
-        frequency = tuningFrequency;
-    }
-
+    if (!ok) frequency = tuningFrequency;
     setTuningFrequency(frequency);
 }
 
 void MixerPanel::setTuningFrequency(double frequency) {
-    if (qFuzzyCompare(tuningFrequency, frequency)) {
-        return;
-    }
+    if (qFuzzyCompare(tuningFrequency, frequency)) return;
     if (frequency < 415.0) frequency = 415.0;
     if (frequency > 465.0) frequency = 465.0;
 
     tuningFrequency = frequency;
-
     tuningSlider->setValue(static_cast<int>(frequency * 10));
     tuningEdit->setText(QString::number(frequency, 'f', 1));
 
     synth->setTuningFrequency(tuningFrequency);
     emit tuningChanged(tuningFrequency);
     emit requestKeyboardFocus();
-
-    qDebug() << "Tuning changed to:" << tuningFrequency << "Hz";
 }
 
 void MixerPanel::onSavePresetClicked() {
@@ -261,7 +235,6 @@ void MixerPanel::onSavePresetClicked() {
         if (!fileName.endsWith(".synth", Qt::CaseInsensitive)) {
             fileName += ".synth";
         }
-
         if (!saveSynthPreset(fileName)) {
             QMessageBox::warning(this, "Error", "Failed to save synth preset.");
         }
@@ -295,14 +268,12 @@ void MixerPanel::ensurePresetsDirectoryExists() const {
     }
 }
 
-bool MixerPanel::saveSynthPreset(const QString& filename) {
-    QFile file(filename);
-    if (!file.open(QIODevice::WriteOnly)) {
-        qDebug() << "Cannot open file for writing:" << filename;
-        return false;
-    }
+QByteArray MixerPanel::serializePreset() const {
+    QByteArray data;
+    QBuffer buffer(&data);
+    buffer.open(QIODevice::WriteOnly);
 
-    QDataStream out(&file);
+    QDataStream out(&buffer);
     out.setVersion(QDataStream::Qt_6_0);
 
     out << Constants::Preset::FILE_TYPE;
@@ -325,92 +296,69 @@ bool MixerPanel::saveSynthPreset(const QString& filename) {
     out << synth->getLFORate();
     out << synth->getLFODepth();
 
-    file.close();
-    return true;
+    buffer.close();
+    return data;
 }
 
-bool MixerPanel::loadSynthPreset(const QString& filename) {
-    QFile file(filename);
-    if (!file.open(QIODevice::ReadOnly)) {
-        qDebug() << "Cannot open file for reading:" << filename;
+bool MixerPanel::deserializePreset(const QByteArray& data) {
+    QBuffer buffer;
+    buffer.setData(data);
+    if (!buffer.open(QIODevice::ReadOnly)) {
         return false;
     }
 
-    QDataStream in(&file);
+    QDataStream in(&buffer);
     in.setVersion(QDataStream::Qt_6_0);
 
     quint32 magic;
     in >> magic;
     if (magic != Constants::Preset::FILE_TYPE) {
-        qDebug() << "Invalid file format - wrong file type";
-        file.close();
         return false;
     }
 
     quint16 version;
     in >> version;
     if (version != Constants::Preset::FILE_VERSION) {
-        qDebug() << "Unsupported file version:" << version;
-        file.close();
         return false;
     }
 
     quint32 wavePointCount;
     in >> wavePointCount;
-
     if (wavePointCount < 2 || wavePointCount > 1000) {
-        qDebug() << "Invalid wave point count:" << wavePointCount;
-        file.close();
         return false;
     }
 
     QVector<QPointF> wavePoints;
     wavePoints.reserve(wavePointCount);
-
     for (quint32 i = 0; i < wavePointCount; ++i) {
         double x, y;
         in >> x >> y;
-
         if (x < 0.0 || x > 1.0 || y < -1.0 || y > 1.0) {
-            qDebug() << "Invalid wave point coordinates:" << x << y;
-            file.close();
             return false;
         }
-
         wavePoints.append(QPointF(x, y));
     }
 
     if (wavePoints.first().x() != 0.0 || wavePoints.last().x() != 1.0) {
-        qDebug() << "First point must have X=0.0, last point must have X=1.0";
-        file.close();
         return false;
     }
 
     double attack, decay, sustain, release;
     in >> attack >> decay >> sustain >> release;
-
     if (attack < 1 || attack > 1000 || decay < 10 || decay > 2000 ||
         sustain < 0 || sustain > 1 || release < 10 || release > 5000) {
-        qDebug() << "Invalid ADSR values";
-        file.close();
         return false;
     }
 
     quint32 waveType;
     in >> waveType;
-
     if (waveType > 4) {
-        qDebug() << "Invalid wave type:" << waveType;
-        file.close();
         return false;
     }
 
     int volume;
     in >> volume;
-
     if (volume < 0 || volume > 100) {
-        qDebug() << "Invalid volume:" << volume;
-        file.close();
         return false;
     }
 
@@ -424,7 +372,6 @@ bool MixerPanel::loadSynthPreset(const QString& filename) {
 
     double lfoRate = -1, lfoDepth = -1;
     in >> lfoRate >> lfoDepth;
-
     if (lfoRate < 0.001 || lfoRate > 20.0 || lfoDepth < 0.0 || lfoDepth > 0.5) {
         lfoRate = Constants::DEFAULT_LFO_RATE;
         lfoDepth = Constants::DEFAULT_LFO_DEPTH;
@@ -442,8 +389,27 @@ bool MixerPanel::loadSynthPreset(const QString& filename) {
     onLFORateChanged(rateSliderValue);
     onLFODepthChanged(depthSliderValue);
 
+    return true;
+}
+
+bool MixerPanel::saveSynthPreset(const QString& filename) {
+    QFile file(filename);
+    if (!file.open(QIODevice::WriteOnly)) {
+        return false;
+    }
+    file.write(serializePreset());
     file.close();
     return true;
+}
+
+bool MixerPanel::loadSynthPreset(const QString& filename) {
+    QFile file(filename);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    QByteArray data = file.readAll();
+    file.close();
+    return deserializePreset(data);
 }
 
 void MixerPanel::onWaveformChanged(int index) {
@@ -467,7 +433,6 @@ void MixerPanel::onVolumeChanged(int value) {
     double volume = 3.0 * normalized * normalized - 2.0 * normalized * normalized * normalized;
 
     synth->setVolume(volume);
-    qDebug() << "Volume (S-curve):" << volume;
     emit requestKeyboardFocus();
     emit volumeChanged(volume);
 }
@@ -480,5 +445,4 @@ void MixerPanel::onOctaveShiftChanged(int index) {
     octaveShift = index - 3;
     emit requestKeyboardFocus();
     emit octaveShiftChanged(octaveShift);
-    qDebug() << "Octave shift changed to:" << octaveShift << "octaves";
 }

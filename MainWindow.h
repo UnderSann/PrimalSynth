@@ -11,6 +11,7 @@
 #include "PianoKeyboard.h"
 #include "MidiManager.h"
 #include "MidiArea.h"
+#include "FirebaseManager.h"
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -43,6 +44,7 @@ private:
     int activeKeysCount;
     SynthEngine synth;
 
+    FirebaseManager* firebaseManager;
     QPushButton* accountButton;
     QScrollArea* mixerScrollArea;
     MixerPanel* mixerPanel;

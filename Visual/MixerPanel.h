@@ -12,6 +12,7 @@
 #include <QPushButton>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QByteArray>
 #include "SynthEngine.h"
 #include "ADSRArea.h"
 #include "WaveEditor.h"
@@ -25,6 +26,11 @@ public:
     double getTuningFrequency() const { return tuningFrequency; }
     int getOctaveShift() const { return octaveShift; }
 
+    // Сериализация и путь к локальным пресетам (для облачной синхронизации)
+    QByteArray serializePreset() const;
+    bool deserializePreset(const QByteArray& data);
+    QString getPresetsDirectory() const;
+
 signals:
     void waveformChanged(int type);
     void volumeChanged(double volume);
@@ -32,8 +38,6 @@ signals:
     void octaveShiftChanged(int shift);
     void requestKeyboardFocus();
 
-
-    //LFO g=прикол!!!!!!!!!!!
     void lfoRateChanged(double rate);
     void lfoDepthChanged(double depth);
 
@@ -47,14 +51,12 @@ private slots:
     void onSavePresetClicked();
     void onLoadPresetClicked();
 
-    //LFO Приколы!!!!!!!!
     void onLFORateChanged(int value);
     void onLFODepthChanged(int value);
 
 private:
     void setupUI();
     void setTuningFrequency(double frequency);
-    QString getPresetsDirectory() const;
     void ensurePresetsDirectoryExists() const;
     bool saveSynthPreset(const QString& filename);
     bool loadSynthPreset(const QString& filename);
@@ -65,28 +67,21 @@ private:
     QLabel* volumeLabel;
     ADSRArea* adsrArea;
 
-    // Новые элементы для настройки
     QComboBox* octaveShiftCombo;
     QSlider* tuningSlider;
     QLineEdit* tuningEdit;
     double tuningFrequency;
     int octaveShift;
 
-    // Wave Editor
     WaveEditor* waveEditor;
 
-    // Кнопки пресетов
     QPushButton* savePresetButton;
     QPushButton* loadPresetButton;
 
-
-
-    // LFO элементы!!!!!!!!!!
     QSlider* lfoRateSlider;
     QSlider* lfoDepthSlider;
     QLabel* lfoRateLabel;
     QLabel* lfoDepthLabel;
-
 };
 
 #endif // MIXERPANEL_H

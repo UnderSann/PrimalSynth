@@ -1,4 +1,4 @@
-QT += core gui
+QT += core gui network
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 CONFIG += c++17 console
 CONFIG -= app_bundle
@@ -6,6 +6,9 @@ CONFIG -= app_bundle
 # SOURCES
 SOURCES += \
     ADSREnvelope.cpp \
+    Cloud/AccountDialog.cpp \
+    Cloud/FirebaseConfig.cpp \
+    Cloud/FirebaseManager.cpp \
     Visual/ADSRArea.cpp \
     Visual/MidiArea.cpp \
     Visual/PianoKey.cpp \
@@ -24,6 +27,9 @@ SOURCES += \
 # HEADERS
 HEADERS += \
     ADSREnvelope.h \
+    Cloud/AccountDialog.h \
+    Cloud/FirebaseConfig.h \
+    Cloud/FirebaseManager.h \
     MainWindow.h \
     SynthEngine.h \
     Oscillator.h \
@@ -42,11 +48,11 @@ INCLUDEPATH += \
     $$PWD/AudioLibs/rtaudio \
     $$PWD/AudioLibs/rtmidi \
     $$PWD/Params \
-    $$PWD/Visual
+    $$PWD/Visual \
+    $$PWD/Cloud
 
 # DEFINES для Windows
 win32 {
     DEFINES += __WINDOWS_DS__ __WINDOWS_MM__
     LIBS += -ldsound -lwinmm -lole32 -loleaut32 -lstrmiids
 }
-
