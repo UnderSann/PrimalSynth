@@ -8,6 +8,7 @@
 #include <QPointer>
 #include <QKeyEvent>
 #include <QMouseEvent>
+#include <QEvent>
 #include "SynthEngine.h"
 #include "MixerPanel.h"
 #include "PianoKeyboard.h"
@@ -16,6 +17,7 @@
 #include "FirebaseManager.h"
 
 class AccountDialog;
+class MultiVoiceDialog;
 
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -25,8 +27,7 @@ public:
     ~MainWindow();
 
 protected:
-    void keyPressEvent(QKeyEvent *event) override;
-    void keyReleaseEvent(QKeyEvent *event) override;
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void mousePressEvent(QMouseEvent *event) override;
     void showEvent(QShowEvent *event) override;
     void focusInEvent(QFocusEvent *event) override;
@@ -39,6 +40,7 @@ private slots:
     void onMidiConnected(const QString& portName);
     void onMidiDisconnected();
     void onAccountClicked();
+    void onMultiVoiceClicked();
 
 private:
     void setupUI();
@@ -46,6 +48,7 @@ private:
     void centerKeyboardInScroll(QScrollArea* scrollArea);
     void openPresetAccountDialog(int initialTab, bool focusSaveField);
     void setCurrentPresetName(const QString& name);
+    bool isPianoScancode(int scancode) const;
 
     int activeKeysCount;
     SynthEngine synth;
@@ -54,6 +57,8 @@ private:
     QLabel* currentPresetLabel;
     FirebaseManager* firebaseManager;
     QPointer<AccountDialog> accountDialog;
+    QPointer<MultiVoiceDialog> multiVoiceDialog;
+    QPushButton* multiVoiceButton;
     QPushButton* accountButton;
     QScrollArea* mixerScrollArea;
     MixerPanel* mixerPanel;

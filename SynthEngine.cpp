@@ -22,22 +22,71 @@ SynthEngine::SynthEngine()
     activeNotes.fill(nullptr);
     sustainedNotes.fill(false);
 
+    VoiceLayerConfig baseLayer;
+    baseLayer.name = "#1 (1x · Основной)";
+    baseLayer.enabled = true;
+    baseLayer.waveType = currentWaveType;
+    baseLayer.volume = 1.0;
+    baseLayer.freqRatio = 1.0;
+    baseLayer.lfoRate = lfoRate;
+    baseLayer.lfoDepth = lfoDepth;
+    layerConfigs.append(baseLayer);
+
     voices.resize(POLYPHONY_VOICES);
     for (Voice& voice : voices) {
-        voice.setWaveType(currentWaveType);
-        voice.setModulation(lfoRate, lfoDepth);
+        voice.setLayerConfigs(layerConfigs);
     }
 
-    qDebug() << "SynthEngine:" << voices.size() << "voices created";
+    qDebug() << "SynthEngine:" << voices.size() << "polyphony voices created";
 }
 
 SynthEngine::~SynthEngine() {
     stop();
 }
 
+void SynthEngine::setVoiceLayers(const QVector<VoiceLayerConfig>& configs) {
+    if (configs.isEmpty()) return;
+
+    std::lock_guard<std::mutex> lock(voiceMutex);
+    layerConfigs = configs;
+    if (layerConfigs.size() > MAX_HARMONIC_VOICES) {
+        layerConfigs.resize(MAX_HARMONIC_VOICES);
+    }
+
+    currentWaveType = layerConfigs[0].waveType;
+    lfoRate = layerConfigs[0].lfoRate;
+    lfoDepth = layerConfigs[0].lfoDepth;
+
+    for (Voice& voice : voices) {
+        voice.setLayerConfigs(layerConfigs);
+    }
+}
+
+QVector<VoiceLayerConfig> SynthEngine::getVoiceLayers() const {
+    return layerConfigs;
+}
+
+void SynthEngine::setSyncAllWavesWithMain(bool enabled) {
+    std::lock_guard<std::mutex> lock(voiceMutex);
+    syncAllWavesWithMain = enabled;
+    if (enabled && layerConfigs.size() > 1) {
+        for (int i = 1; i < layerConfigs.size(); ++i) {
+            layerConfigs[i].waveType = layerConfigs[0].waveType;
+            layerConfigs[i].customWaveform = layerConfigs[0].customWaveform;
+            layerConfigs[i].customWavePoints = layerConfigs[0].customWavePoints;
+        }
+        for (Voice& voice : voices) {
+            voice.setLayerConfigs(layerConfigs);
+        }
+    }
+}
+
 void SynthEngine::setLFORate(double rate) {
     std::lock_guard<std::mutex> lock(voiceMutex);
     lfoRate = std::clamp(rate, 0.001, Constants::MAX_LFO_RATE);
+    if (!layerConfigs.isEmpty()) {
+        layerConfigs[0].lfoRate = lfoRate;
+    }
 
     for (Voice& voice : voices) {
         voice.setModulation(lfoRate, lfoDepth);
@@ -47,6 +96,9 @@ void SynthEngine::setLFORate(double rate) {
 void SynthEngine::setLFODepth(double depth) {
     std::lock_guard<std::mutex> lock(voiceMutex);
     lfoDepth = std::clamp(depth, 0.0, Constants::MAX_LFO_DEPTH);
+    if (!layerConfigs.isEmpty()) {
+        layerConfigs[0].lfoDepth = lfoDepth;
+    }
 
     for (Voice& voice : voices) {
         voice.setModulation(lfoRate, lfoDepth);
@@ -217,7 +269,6 @@ void SynthEngine::noteOn(int keyIndex, double frequency, double velocity) {
 
     Voice* voice = findFreeVoice();
     if (voice) {
-        // Отвязываем голос, если он ранее был привязан к другой клавише
         for (int i = 0; i < TOTAL_NOTES; ++i) {
             if (activeNotes[i] == voice) {
                 activeNotes[i] = nullptr;
@@ -257,8 +308,29 @@ void SynthEngine::noteOff(int keyIndex) {
 void SynthEngine::setWaveType(WaveType type) {
     std::lock_guard<std::mutex> lock(voiceMutex);
     currentWaveType = type;
-    for (Voice& voice : voices) {
-        voice.setWaveType(type);
+
+    if (syncAllWavesWithMain) {
+        for (auto& cfg : layerConfigs) {
+            cfg.waveType = type;
+            if (type != WaveType::Custom) {
+                cfg.customWaveform.clear();
+                cfg.customWavePoints.clear();
+            }
+        }
+        for (Voice& voice : voices) {
+            voice.setLayerConfigs(layerConfigs);
+        }
+    } else {
+        if (!layerConfigs.isEmpty()) {
+            layerConfigs[0].waveType = type;
+            if (type != WaveType::Custom) {
+                layerConfigs[0].customWaveform.clear();
+                layerConfigs[0].customWavePoints.clear();
+            }
+        }
+        for (Voice& voice : voices) {
+            voice.setWaveType(type);
+        }
     }
 }
 
@@ -270,15 +342,43 @@ void SynthEngine::setVolume(double volume) {
 
 void SynthEngine::setADSREnvelope(double attack, double decay, double sustain, double release) {
     std::lock_guard<std::mutex> lock(voiceMutex);
+    if (!layerConfigs.isEmpty()) {
+        layerConfigs[0].attackMs = attack;
+        layerConfigs[0].decayMs = decay;
+        layerConfigs[0].sustain = sustain;
+        layerConfigs[0].releaseMs = release;
+    }
     for (Voice& voice : voices) {
         voice.setADSREnvelope(attack, decay, sustain, release);
     }
 }
 
-void SynthEngine::setCustomWaveform(const QVector<float>& waveform) {
+void SynthEngine::setCustomWaveform(const QVector<float>& waveform,
+                                    const QVector<QPointF>& points) {
     std::lock_guard<std::mutex> lock(voiceMutex);
-    for (Voice& voice : voices) {
-        voice.setCustomWaveform(waveform);
+
+    if (syncAllWavesWithMain) {
+        for (auto& cfg : layerConfigs) {
+            if (!waveform.isEmpty()) {
+                cfg.waveType = WaveType::Custom;
+            }
+            cfg.customWaveform = waveform;
+            cfg.customWavePoints = points;
+        }
+        for (Voice& voice : voices) {
+            voice.setLayerConfigs(layerConfigs);
+        }
+    } else {
+        if (!layerConfigs.isEmpty()) {
+            if (!waveform.isEmpty()) {
+                layerConfigs[0].waveType = WaveType::Custom;
+            }
+            layerConfigs[0].customWaveform = waveform;
+            layerConfigs[0].customWavePoints = points;
+        }
+        for (Voice& voice : voices) {
+            voice.setCustomWaveform(waveform);
+        }
     }
 }
 
@@ -350,11 +450,7 @@ int SynthEngine::audioCallback(void *outputBuffer, void *inputBuffer,
 
     std::fill(buffer, buffer + nBufferFrames, 0.0);
 
-    // Не блокируем аудио-поток, если UI-поток в эту микросекунду держит мьютекс
-    std::unique_lock<std::mutex> lock(engine->voiceMutex, std::try_to_lock);
-    if (!lock.owns_lock()) {
-        return 0;
-    }
+    std::lock_guard<std::mutex> lock(engine->voiceMutex);
 
     bool anyActive = false;
 
@@ -368,10 +464,31 @@ int SynthEngine::audioCallback(void *outputBuffer, void *inputBuffer,
     }
 
     if (anyActive) {
-        const double vol = engine->masterVolume.load(std::memory_order_relaxed);
+        constexpr double POLY_HEADROOM = 0.45;
+        constexpr double LIMITER_THRESHOLD = 0.80;
+        constexpr double ATTACK_COEFF = 0.02;
+        constexpr double RELEASE_COEFF = 0.0005;
+
+        const double vol = engine->masterVolume.load(std::memory_order_relaxed) * POLY_HEADROOM;
+        double gain = engine->limiterGain;
+
         for (unsigned int i = 0; i < nBufferFrames; ++i) {
-            buffer[i] = std::tanh(buffer[i] * vol);
+            double s = buffer[i] * vol;
+            double absS = std::abs(s);
+
+            double targetGain = (absS > LIMITER_THRESHOLD) ? (LIMITER_THRESHOLD / absS) : 1.0;
+            if (targetGain < gain) {
+                gain += (targetGain - gain) * ATTACK_COEFF;
+            } else {
+                gain += (targetGain - gain) * RELEASE_COEFF;
+            }
+
+            buffer[i] = std::tanh(s * gain);
         }
+
+        engine->limiterGain = gain;
+    } else {
+        engine->limiterGain = 1.0;
     }
 
     return 0;

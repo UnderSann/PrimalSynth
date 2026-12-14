@@ -10,6 +10,7 @@ SOURCES += \
     Cloud/FirebaseManager.cpp \
     Visual/ADSRArea.cpp \
     Visual/MidiArea.cpp \
+    Visual/MultiVoiceDialog.cpp \
     Visual/PianoKey.cpp \
     Voice.cpp \
     main.cpp \
@@ -28,6 +29,7 @@ HEADERS += \
     ADSREnvelope.h \
     Cloud/AccountDialog.h \
     Cloud/FirebaseConfig.h \
+    Cloud/FirebaseConfig.h \
     Cloud/FirebaseConfig.р \
     Cloud/FirebaseManager.h \
     MainWindow.h \
@@ -36,6 +38,7 @@ HEADERS += \
     Visual/ADSRArea.h \
     Visual/MidiArea.h \
     Visual/MixerPanel.h \
+    Visual/MultiVoiceDialog.h \
     Visual/PianoKey.h \
     Visual/PianoKeyboard.h \
     Params/Constants.h \

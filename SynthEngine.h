@@ -4,6 +4,8 @@
 #include "Voice.h"
 #include "Params/Constants.h"
 #include <RtAudio.h>
+#include <QVector>
+#include <QPointF>
 #include <mutex>
 #include <atomic>
 #include <array>
@@ -16,6 +18,9 @@ private:
     std::array<Voice*, Constants::TOTAL_NOTES> activeNotes;
     std::array<bool, Constants::TOTAL_NOTES> sustainedNotes;
     std::mutex voiceMutex;
+
+    QVector<VoiceLayerConfig> layerConfigs;
+    bool syncAllWavesWithMain = false;
 
     WaveType currentWaveType;
     std::atomic<double> masterVolume;
@@ -30,11 +35,12 @@ private:
     bool sustainPedalActive;
     double expression;         // 0.0 - 1.0
 
-    // LFO параметры
+    // LFO параметры (базовый слой)
     double lfoRate;
     double lfoDepth;
 
     double tuningFrequency = 440.0;
+    double limiterGain = 1.0;
 
 public:
     SynthEngine();
@@ -52,10 +58,17 @@ public:
     void noteOff(int keyIndex);
     void silenceAllVoices();
 
+    // Многоголосая конфигурация
+    void setVoiceLayers(const QVector<VoiceLayerConfig>& configs);
+    QVector<VoiceLayerConfig> getVoiceLayers() const;
+    void setSyncAllWavesWithMain(bool enabled);
+    bool isSyncAllWavesWithMain() const { return syncAllWavesWithMain; }
+
     void setWaveType(WaveType type);
     void setVolume(double volume);
     void setADSREnvelope(double attack, double decay, double sustain, double release);
-    void setCustomWaveform(const QVector<float>& waveform);
+    void setCustomWaveform(const QVector<float>& waveform,
+                           const QVector<QPointF>& points = QVector<QPointF>());
 
     void updateActiveNotesFrequencies(const std::function<double(int)>& frequencyProvider);
 

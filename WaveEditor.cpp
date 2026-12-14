@@ -31,6 +31,8 @@ void WaveEditor::setupControls() {
 
     // Кнопка сброса
     resetButton = new QPushButton("Reset to Default", this);
+    resetButton->setAutoDefault(false);
+    resetButton->setDefault(false);
     resetButton->setToolTip("Reset current wave to default shape");
     connect(resetButton, &QPushButton::clicked, this, &WaveEditor::onResetClicked);
     controlsLayout->addWidget(resetButton);
@@ -72,31 +74,25 @@ void WaveEditor::setWaveform(const QVector<float>& newWaveform) {
     update();
 }
 
-
 QRect WaveEditor::getDrawArea() const {
-    int drawHeight = height() - controlsGroup->height() - 20; // Высота минус контролы и отступ
+    int drawHeight = height() - controlsGroup->height() - 20;
     if (drawHeight < 100) drawHeight = 100;
     return QRect(0, 0, width(), drawHeight);
 }
 
 void WaveEditor::setCurrentWaveType(int waveType) {
-    // Если переключаемся с Custom, сохраняем текущие точки
     if (currentWaveType == 4 && waveType != 4) {
         customWavePoints = controlPoints;
     }
 
     currentWaveType = waveType;
 
-    // Устанавливаем соответствующие точки для типа волны
     if (waveType == 4) {
-        // Custom - восстанавливаем сохраненные точки
         controlPoints = customWavePoints;
     } else {
-        // Стандартные волны - генерируем точки
         generateStandardWave(waveType);
     }
 
-    // обновляем waveform
     updateWaveformFromPoints();
     update();
 }
@@ -140,22 +136,15 @@ void WaveEditor::generateStandardWave(int waveType) {
 }
 
 void WaveEditor::onResetClicked() {
-  //  qDebug() << "Reset clicked. Current wave type:" << currentWaveType;
-
-    // Генерируем стандартную волну для текущего типа
     generateStandardWave(currentWaveType);
 
-    // Если это Custom, обновляем сохраненные точки
     if (currentWaveType == 4) {
         customWavePoints = controlPoints;
-        //qDebug() << "Custom wave reset. Points count:" << customWavePoints.size();
     }
 
     updateWaveformFromPoints();
     emit waveformChanged(waveform);
     update();
-
-    //qDebug() << "Waveform after reset. Size:" << waveform.size();
 }
 
 void WaveEditor::paintEvent(QPaintEvent* event) {
@@ -166,34 +155,28 @@ void WaveEditor::paintEvent(QPaintEvent* event) {
 
     QRect drawArea = getDrawArea();
 
-    // Фон области рисования
     painter.fillRect(drawArea, QColor(25, 25, 35));
 
-    // Сетка
     painter.setPen(QPen(QColor(50, 50, 60), 1));
     int centerY = drawArea.center().y();
 
-    // Горизонтальные линии сетки
     for (int i = 0; i <= 4; i++) {
         int y = drawArea.top() + drawArea.height() * i / 4;
         painter.drawLine(drawArea.left(), y, drawArea.right(), y);
     }
 
-    // Вертикальные линии сетки
     for (int i = 0; i <= 8; i++) {
         int x = drawArea.left() + drawArea.width() * i / 8;
         painter.drawLine(x, drawArea.top(), x, drawArea.bottom());
     }
 
-    // Центральная ось X
     painter.setPen(QPen(QColor(80, 80, 100), 2));
     painter.drawLine(drawArea.left(), centerY, drawArea.right(), centerY);
 
-    // Волна
     if (!waveform.isEmpty()) {
         QColor waveColor = (currentWaveType == 4) ?
-                               QColor(200, 100, 255) : // Фиолетовый для Custom
-                               QColor(0, 200, 255);    // Голубой для стандартных
+                               QColor(200, 100, 255) :
+                               QColor(0, 200, 255);
 
         painter.setPen(QPen(waveColor, 3));
 
@@ -202,7 +185,6 @@ void WaveEditor::paintEvent(QPaintEvent* event) {
         QPoint startPos = waveToWidget(firstPoint);
         path.moveTo(startPos);
 
-        // Соединяем все точки волны
         for (int i = 1; i < waveform.size(); i++) {
             QPointF wavePoint(double(i) / (waveform.size() - 1), waveform[i]);
             QPoint widgetPos = waveToWidget(wavePoint);
@@ -212,7 +194,6 @@ void WaveEditor::paintEvent(QPaintEvent* event) {
         painter.drawPath(path);
     }
 
-    // Контрольные точки (только для Custom режима)
     if (currentWaveType == 4) {
         painter.setPen(QPen(Qt::white, 2));
 
@@ -220,11 +201,10 @@ void WaveEditor::paintEvent(QPaintEvent* event) {
             const QPointF& point = controlPoints[i];
             QPoint widgetPos = waveToWidget(point);
 
-            // Разный цвет для крайних точек
             if (i == 0 || i == controlPoints.size() - 1) {
-                painter.setBrush(QColor(100, 200, 100)); // Зеленый для крайних точек
+                painter.setBrush(QColor(100, 200, 100));
             } else {
-                painter.setBrush(QColor(255, 100, 100)); // Красный для обычных точек
+                painter.setBrush(QColor(255, 100, 100));
             }
 
             painter.drawEllipse(widgetPos, pointRadius, pointRadius);
@@ -237,7 +217,6 @@ void WaveEditor::paintEvent(QPaintEvent* event) {
         }
     }
 
-    // Подпись
     QString waveNames[] = {"Sine", "Square", "Saw", "Triangle", "Custom"};
     painter.setPen(Qt::white);
     QFont font = painter.font();
@@ -245,7 +224,6 @@ void WaveEditor::paintEvent(QPaintEvent* event) {
     painter.setFont(font);
     painter.drawText(10, 20, QString("Wave: %1").arg(waveNames[currentWaveType]));
 
-    // Отладочная информация
     painter.setPen(QColor(150, 150, 150));
     font.setBold(false);
     font.setPointSize(8);
@@ -257,19 +235,13 @@ void WaveEditor::paintEvent(QPaintEvent* event) {
 void WaveEditor::mousePressEvent(QMouseEvent* event) {
     QRect drawArea = getDrawArea();
 
-    // Клик вне области рисования - игнорируем
     if (!drawArea.contains(event->pos())) {
-        // Если клик вне области рисования, передаем управление родителю
         QWidget::mousePressEvent(event);
         return;
     }
 
-    // Если клик в области рисования и не в Custom режиме, переключаемся на Custom
     if (event->button() == Qt::LeftButton && currentWaveType != 4) {
-        // Сохраняем текущие точки стандартной волны перед переходом
         customWavePoints = controlPoints;
-
-        // Переключаемся на Custom и отправляем сигнал
         currentWaveType = 4;
         emit waveTypeChanged(4);
         update();
@@ -284,16 +256,13 @@ void WaveEditor::mousePressEvent(QMouseEvent* event) {
                 selectedPoint = pointIndex;
                 isDragging = true;
             } else {
-                // Добавляем новую точку только если клик в области рисования
                 addControlPoint(event->pos());
             }
 
             update();
         } else if (event->button() == Qt::RightButton) {
-            //ПКM удаление
             int pointIndex = findControlPointNear(event->pos());
             if (pointIndex >= 0 && controlPoints.size() > 2) {
-                // Не позволяем удалять крайние точки
                 if (pointIndex != 0 && pointIndex != controlPoints.size() - 1) {
                     removeControlPoint(pointIndex);
                     update();
@@ -305,7 +274,6 @@ void WaveEditor::mousePressEvent(QMouseEvent* event) {
 
 void WaveEditor::mouseMoveEvent(QMouseEvent* event) {
     if (isDragging && selectedPoint >= 0 && currentWaveType == 4) {
-        // Проверяем, что движение в области рисования
         QRect drawArea = getDrawArea();
         if (drawArea.contains(event->pos())) {
             moveControlPoint(selectedPoint, event->pos());
@@ -332,20 +300,16 @@ void WaveEditor::updateWaveformFromPoints() {
         double x = double(i) / (samplesCount - 1);
         waveform[i] = 0.0;
 
-        // Находим сегмент, в котором находится x
         for (int j = 0; j < controlPoints.size() - 1; j++) {
             double x1 = controlPoints[j].x();
             double x2 = controlPoints[j + 1].x();
 
-            // Если точки имеют одинаковый X, это вертикальный перелом
             if (qFuzzyCompare(x1, x2)) {
                 if (qFuzzyCompare(x, x1)) {
-                    // В точке перелома используем значение второй точки
                     waveform[i] = controlPoints[j + 1].y();
                     break;
                 }
             } else if (x >= x1 && x <= x2) {
-                // Обычная линейная интерполяция
                 double t = (x - x1) / (x2 - x1);
                 waveform[i] = controlPoints[j].y() + t * (controlPoints[j + 1].y() - controlPoints[j].y());
                 break;
@@ -360,13 +324,11 @@ void WaveEditor::updateWaveformFromPoints() {
 void WaveEditor::addControlPoint(const QPoint& pos) {
     QPointF wavePoint = widgetToWave(pos);
 
-    // Находим позицию для вставки
     QVector<QPointF>::iterator it = controlPoints.begin();
     while (it != controlPoints.end() && it->x() < wavePoint.x()) {
         it++;
     }
 
-    // Проверяем, сколько точек уже на этой X координате
     int pointsAtSameX = 0;
     for (QPointF point : controlPoints) {
         if (qFuzzyCompare(point.x(), wavePoint.x())) {
@@ -374,9 +336,8 @@ void WaveEditor::addControlPoint(const QPoint& pos) {
         }
     }
 
-    // Запрещаем больше 2 точек на одной X
     if (pointsAtSameX >= 2) {
-        return; // Не добавляем точку
+        return;
     }
 
     controlPoints.insert(it, wavePoint);
@@ -386,15 +347,11 @@ void WaveEditor::addControlPoint(const QPoint& pos) {
 void WaveEditor::moveControlPoint(int index, const QPoint& pos) {
     QPointF newPoint = widgetToWave(pos);
 
-    // Для крайних точек фиксируем X координату
     if (index == 0 || index == controlPoints.size() - 1) {
-        // Сохраняем оригинальную X координату для крайних точек
         newPoint.setX(controlPoints[index].x());
     } else {
-        // Для обычных точек ограничиваем X в пределах [0,1]
         newPoint.setX(std::clamp(newPoint.x(), 0.0, 1.0));
 
-        // Защищаем от наложения с соседями по X
         if (index > 0) {
             newPoint.setX(std::max(newPoint.x(), controlPoints[index - 1].x() + 0.001));
         }
@@ -402,7 +359,6 @@ void WaveEditor::moveControlPoint(int index, const QPoint& pos) {
             newPoint.setX(std::min(newPoint.x(), controlPoints[index + 1].x() - 0.001));
         }
 
-        // Проверяем, не создаем ли мы третью точку на одной X
         int pointsAtSameX = 0;
         for (int i = 0; i < controlPoints.size(); i++) {
             if (i != index && qFuzzyCompare(controlPoints[i].x(), newPoint.x())) {
@@ -410,13 +366,11 @@ void WaveEditor::moveControlPoint(int index, const QPoint& pos) {
             }
         }
 
-        // Запрещаем больше 2 точек на одной X
         if (pointsAtSameX >= 2) {
-            return; // Не перемещаем точку
+            return;
         }
     }
 
-    // Ограничиваем Y в пределах [-1,1] для всех точек
     newPoint.setY(std::clamp(newPoint.y(), -1.0, 1.0));
 
     controlPoints[index] = newPoint;
@@ -424,7 +378,6 @@ void WaveEditor::moveControlPoint(int index, const QPoint& pos) {
 }
 
 void WaveEditor::removeControlPoint(int index) {
-    // Не позволяем удалять крайние точки
     if (controlPoints.size() > 2 && index != 0 && index != controlPoints.size() - 1) {
         controlPoints.remove(index);
         updateWaveformFromPoints();
@@ -445,10 +398,7 @@ QPointF WaveEditor::widgetToWave(const QPoint& pos) const {
     QRect drawArea = getDrawArea();
     if (drawArea.height() < 100) return QPointF(0, 0);
 
-    // X: 0..width → 0.0..1.0
     double x = double(pos.x() - drawArea.left()) / drawArea.width();
-
-    // Верх виджета = +1.0 волны, Низ виджета = -1.0 волны
     double y = 1.0 - double(pos.y() - drawArea.top()) / drawArea.height() * 2.0;
 
     return QPointF(
@@ -461,10 +411,7 @@ QPoint WaveEditor::waveToWidget(const QPointF& point) const {
     QRect drawArea = getDrawArea();
     if (drawArea.height() < 100) return QPoint(0, 0);
 
-    // X: 0.0..1.0 → 0..width
     int x = drawArea.left() + point.x() * drawArea.width();
-
-    // +1.0 волны = верх виджета, -1.0 волны = низ виджета
     int y = drawArea.top() + (1.0 - point.y()) * 0.5 * drawArea.height();
 
     return QPoint(x, y);

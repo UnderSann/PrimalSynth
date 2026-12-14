@@ -1,9 +1,12 @@
 #include "MainWindow.h"
 #include "AccountDialog.h"
+#include "MultiVoiceDialog.h"
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QMessageBox>
 #include <QApplication>
+#include <QAbstractSpinBox>
+#include <QLineEdit>
 #include <QTimer>
 #include <QScrollArea>
 #include <QStatusBar>
@@ -18,6 +21,8 @@ MainWindow::MainWindow(QWidget *parent)
     currentPresetLabel(nullptr),
     firebaseManager(nullptr),
     accountDialog(nullptr),
+    multiVoiceDialog(nullptr),
+    multiVoiceButton(nullptr),
     accountButton(nullptr),
     mixerScrollArea(nullptr),
     mixerPanel(nullptr),
@@ -32,6 +37,7 @@ MainWindow::MainWindow(QWidget *parent)
     setFocusPolicy(Qt::StrongFocus);
 
     setupUI();
+    qApp->installEventFilter(this);
 }
 
 void MainWindow::setupUI() {
@@ -51,7 +57,7 @@ void MainWindow::setupUI() {
         accountButton->setText("Аккаунт");
     });
 
-    // 1. Верхняя панель: название текущего пресета слева, кнопка Аккаунт справа
+    // 1. Верхняя панель: название текущего пресета слева, кнопки Голоса и Аккаунт справа
     QHBoxLayout* topBarLayout = new QHBoxLayout();
     topBarLayout->setContentsMargins(4, 0, 0, 0);
 
@@ -62,6 +68,14 @@ void MainWindow::setupUI() {
     topBarLayout->addWidget(currentPresetLabel);
 
     topBarLayout->addStretch();
+
+    multiVoiceButton = new QPushButton("Голоса (1)", this);
+    multiVoiceButton->setFixedHeight(28);
+    multiVoiceButton->setMinimumWidth(110);
+    multiVoiceButton->setFocusPolicy(Qt::NoFocus);
+    multiVoiceButton->setToolTip("Открыть окно многоголосого режима и гармоник");
+    connect(multiVoiceButton, &QPushButton::clicked, this, &MainWindow::onMultiVoiceClicked);
+    topBarLayout->addWidget(multiVoiceButton);
 
     accountButton = new QPushButton("Аккаунт", this);
     accountButton->setFixedHeight(28);
@@ -90,6 +104,12 @@ void MainWindow::setupUI() {
     });
     connect(mixerPanel, &MixerPanel::requestLoadPreset, this, [this]() {
         openPresetAccountDialog(0, false);
+    });
+    connect(mixerPanel, &MixerPanel::waveformChanged, this, [this](int) {
+        if (multiVoiceDialog) {
+            auto layers = synth.getVoiceLayers();
+            if (!layers.isEmpty()) multiVoiceDialog->syncBaseLayer(layers[0]);
+        }
     });
 
     // 3. Статично закреплённая клавиатура пианино
@@ -159,6 +179,75 @@ void MainWindow::setupUI() {
     });
 }
 
+bool MainWindow::isPianoScancode(int scancode) const {
+    for (size_t i = 0; i < Constants::PianoMapping::MAPPING_COUNT; ++i) {
+        if (Constants::PianoMapping::KEY_MAPPINGS[i].keyCode == scancode) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MainWindow::eventFilter(QObject *watched, QEvent *event) {
+    if (event->type() == QEvent::ApplicationDeactivate) {
+        synth.silenceAllVoices();
+        return false;
+    }
+
+    if (!watched->isWidgetType()) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+
+    if (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease) {
+        QKeyEvent *keyEvent = static_cast<QKeyEvent*>(event);
+        if (keyEvent->isAutoRepeat()) {
+            return isPianoScancode(keyEvent->nativeScanCode());
+        }
+
+        int scancode = keyEvent->nativeScanCode();
+
+        if (event->type() == QEvent::KeyRelease) {
+            if (isPianoScancode(scancode)) {
+                pianoKeyboard->handleKeyRelease(scancode);
+            }
+            return false;
+        }
+
+        QWidget *focused = QApplication::focusWidget();
+        QLineEdit *lineEdit = qobject_cast<QLineEdit*>(focused);
+        QAbstractSpinBox *spinBox = focused ? qobject_cast<QAbstractSpinBox*>(focused->parentWidget()) : nullptr;
+        if (!spinBox) {
+            spinBox = qobject_cast<QAbstractSpinBox*>(focused);
+        }
+
+        if (lineEdit && !spinBox) {
+            return false;
+        }
+
+        if (spinBox) {
+            int key = keyEvent->key();
+            bool isSpinEditKey = (key >= Qt::Key_0 && key <= Qt::Key_9) ||
+                                 key == Qt::Key_Period || key == Qt::Key_Comma ||
+                                 key == Qt::Key_Minus || key == Qt::Key_Plus ||
+                                 key == Qt::Key_Backspace || key == Qt::Key_Delete ||
+                                 key == Qt::Key_Left || key == Qt::Key_Right ||
+                                 key == Qt::Key_Up || key == Qt::Key_Down ||
+                                 key == Qt::Key_Return || key == Qt::Key_Enter ||
+                                 key == Qt::Key_Tab || key == Qt::Key_Escape;
+            if (isSpinEditKey) {
+                return false;
+            }
+        }
+
+        if (isPianoScancode(scancode)) {
+            pianoKeyboard->handleKeyPress(scancode);
+            return true;
+        }
+    }
+
+    return QMainWindow::eventFilter(watched, event);
+}
+
 void MainWindow::setCurrentPresetName(const QString& name) {
     currentPresetName = name.trimmed();
     if (currentPresetName.isEmpty()) {
@@ -166,6 +255,33 @@ void MainWindow::setCurrentPresetName(const QString& name) {
     } else {
         currentPresetLabel->setText("Пресет: " + currentPresetName);
     }
+}
+
+void MainWindow::onMultiVoiceClicked() {
+    if (!multiVoiceDialog) {
+        multiVoiceDialog = new MultiVoiceDialog(synth.getVoiceLayers(),
+                                                synth.isSyncAllWavesWithMain(),
+                                                this);
+        multiVoiceDialog->setAttribute(Qt::WA_DeleteOnClose);
+
+        connect(multiVoiceDialog, &MultiVoiceDialog::layersChanged, this, [this](const QVector<VoiceLayerConfig>& layers) {
+            synth.setVoiceLayers(layers);
+
+            int activeCount = 0;
+            for (const auto& l : layers) {
+                if (l.enabled) activeCount++;
+            }
+            multiVoiceButton->setText(QString("Голоса (%1)").arg(activeCount));
+        });
+
+        connect(multiVoiceDialog, &MultiVoiceDialog::syncWithMainChanged, this, [this](bool enabled) {
+            synth.setSyncAllWavesWithMain(enabled);
+        });
+    }
+
+    multiVoiceDialog->show();
+    multiVoiceDialog->raise();
+    multiVoiceDialog->activateWindow();
 }
 
 void MainWindow::openPresetAccountDialog(int initialTab, bool focusSaveField) {
@@ -200,13 +316,6 @@ void MainWindow::openPresetAccountDialog(int initialTab, bool focusSaveField) {
             } else {
                 QMessageBox::warning(this, "Ошибка", "Не удалось загрузить пресет.");
             }
-        });
-
-        connect(accountDialog, &AccountDialog::forwardKeyPress, this, [this](int scancode) {
-            pianoKeyboard->handleKeyPress(scancode);
-        });
-        connect(accountDialog, &AccountDialog::forwardKeyRelease, this, [this](int scancode) {
-            pianoKeyboard->handleKeyRelease(scancode);
         });
     } else {
         accountDialog->openMode(currentPresetName, initialTab, focusSaveField);
@@ -275,6 +384,7 @@ void MainWindow::focusOutEvent(QFocusEvent *event) {
 }
 
 MainWindow::~MainWindow() {
+    qApp->removeEventFilter(this);
     cleanup();
 }
 
@@ -290,28 +400,6 @@ void MainWindow::onNotePlayed(const QString& noteName, double frequency) {
 void MainWindow::onNoteStopped(const QString& noteName) {
     (void)noteName;
     activeKeysCount = (activeKeysCount > 0) ? activeKeysCount - 1 : 0;
-}
-
-void MainWindow::keyPressEvent(QKeyEvent *event) {
-    if (event->isAutoRepeat()) {
-        event->accept();
-        return;
-    }
-
-    int scancode = event->nativeScanCode();
-    pianoKeyboard->handleKeyPress(scancode);
-    event->accept();
-}
-
-void MainWindow::keyReleaseEvent(QKeyEvent *event) {
-    if (event->isAutoRepeat()) {
-        event->accept();
-        return;
-    }
-
-    int scancode = event->nativeScanCode();
-    pianoKeyboard->handleKeyRelease(scancode);
-    event->accept();
 }
 
 void MainWindow::mousePressEvent(QMouseEvent *event) {

@@ -66,13 +66,15 @@ void MixerPanel::setupUI() {
 
     connect(waveEditor, &WaveEditor::waveformChanged, this, [this](const QVector<float>& waveform) {
         if (waveTypeCombo->currentIndex() == 4) {
-            synth->setCustomWaveform(waveform);
+            synth->setCustomWaveform(waveform, waveEditor->getWaveformPoints());
+            emit waveformChanged(4);
         }
     });
     connect(waveEditor, &WaveEditor::waveTypeChanged, this, [this](int waveType) {
         if (waveType == 4 && waveTypeCombo->currentIndex() != 4) {
             waveTypeCombo->setCurrentIndex(4);
-            synth->setCustomWaveform(waveEditor->getWaveform());
+            synth->setCustomWaveform(waveEditor->getWaveform(), waveEditor->getWaveformPoints());
+            emit waveformChanged(4);
         }
     });
     mainLayout->addWidget(waveEditor);
@@ -387,9 +389,9 @@ void MixerPanel::onWaveformChanged(int index) {
     waveEditor->setCurrentWaveType(index);
 
     if (index == 4) {
-        synth->setCustomWaveform(waveEditor->getWaveform());
+        synth->setCustomWaveform(waveEditor->getWaveform(), waveEditor->getWaveformPoints());
     } else {
-        synth->setCustomWaveform(QVector<float>());
+        synth->setCustomWaveform(QVector<float>(), QVector<QPointF>());
     }
 
     emit requestKeyboardFocus();

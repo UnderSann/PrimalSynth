@@ -8,7 +8,8 @@ namespace Constants {
 // Audio settings
 inline constexpr unsigned int SAMPLE_RATE = 44100;
 inline constexpr unsigned int BUFFER_FRAMES = 256;
-inline constexpr int POLYPHONY_VOICES = 15;
+inline constexpr int POLYPHONY_VOICES = 32;
+inline constexpr int MAX_HARMONIC_VOICES = 16;
 
 // Gain staging
 inline constexpr double ENVELOPE_MAX_LEVEL = 1.0;
